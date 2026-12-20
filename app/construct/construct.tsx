@@ -17,11 +17,10 @@ import { drifter } from "./drifter";
 import { exploded } from "./exploded";
 import { jet } from "./jet";
 import { mirage } from "./mirage";
-import { partly } from "./partly";
 import { repair } from "./repair";
 import { shelf } from "./shelf";
 
-const blueprints = { jet, repair, capture, partly, drifter, commander, bodyshop, exploded, mirage, shelf, arcade };
+const blueprints = { jet, repair, capture, drifter, commander, bodyshop, exploded, mirage, shelf, arcade };
 
 export type Name = keyof typeof blueprints;
 

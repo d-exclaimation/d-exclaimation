@@ -51,7 +51,7 @@ const pages: Page[] = [
   },
   {
     name: "repair",
-    titles: ["partly repair ai"],
+    titles: ["partly"],
     about:
       "We became extraordinary at building things, but we haven't done that with repair. Almost everything about a modern car is engineered, except what happens when it breaks. Then it's back to guesswork, phone calls and whoever remembers how it came apart last time. There's no good reason repair can't be extraordinary too.",
     stacked: true,
@@ -67,16 +67,6 @@ const pages: Page[] = [
     about:
       "Making repair extraordinary is a big job, so it starts right next to the damage. That means a quick look, a walk back to the desk and a lot of typing. It doesn't have to be that hard. All of it could happen right there next to the car, in the palm of your hand.",
     links: [{ label: "capture.partly.com", href: "https://capture.partly.com", external: true }],
-  },
-  {
-    name: "partly",
-    titles: ["partly"],
-    about:
-      "Partly is building frontier AI for repair, because anything that gets built should be fixable, by anyone. My time there has gone to the people doing the fixing: Partly Repair, Partly Capture, and now Repair AI on mobile.",
-    links: [
-      { label: "partly.com", href: manifest.stories.partly.href, external: true },
-      { label: "partly.com/repair", href: "https://partly.com/repair", external: true },
-    ],
   },
   {
     name: "drifter",

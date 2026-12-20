@@ -7,7 +7,7 @@
 //
 
 import type { Blueprint, Section } from "./engine";
-import { Mesh, type Vec3 } from "./mesh";
+import { Mesh, TAU, add, norm, type Vec3 } from "./mesh";
 
 /** Construct units per card height, which is the table's own unit. */
 const U = 170;
@@ -56,6 +56,9 @@ function slab(M: Mesh, corners: [number, number][], z0: number, z1: number) {
 
 /** How tall an agent sits, in construct units. */
 const AGENT = 250;
+/** How far down the camera looks at the table, and how far back Dot leans to look up into it. */
+const LOOKS = 0.75;
+const DOT_LEANS = 0.55;
 const BLUE = 5;
 /** Clawd's own terracotta, which the page keeps for him. */
 const CLAY = 9;
@@ -155,10 +158,26 @@ function codex(M: Mesh) {
   for (const glyph of prompt) extrude(M, placed(glyph, per, 12, 21.2), -4 * per - 4, -4 * per + 1);
 }
 
-/** Grok Bot: a ball in ink with its two eyes, the slanted capsules of its mark, standing out of it in paper. */
+/** A ball squashed to its three radii, across, deep and up, round a centre, and tipped by `tilt` about the line through the page. */
+function ellipsoid(M: Mesh, c: Vec3, [rx, ry, rz]: Vec3, tilt = 0, steps = 16) {
+  const [ct, st] = [Math.cos(tilt), Math.sin(tilt)];
+  const tip = ([x, y, z]: Vec3): Vec3 => [x * ct - z * st, y, x * st + z * ct];
+  const at = (u: number, v: number) => {
+    const [x, y, z] = [Math.sin(v) * Math.cos(u), Math.sin(v) * Math.sin(u), -Math.cos(v)];
+    return { p: add(c, tip([x * rx, y * ry, z * rz])), n: tip(norm([x / rx, y / ry, z / rz])) };
+  };
+  for (let i = 0; i < steps * 2; i++) {
+    for (let j = 0; j < steps; j++) {
+      const [u0, u1, v0, v1] = [(i / (steps * 2)) * TAU, ((i + 1) / (steps * 2)) * TAU, (j / steps) * Math.PI, ((j + 1) / steps) * Math.PI];
+      const [a, b, e, d] = [at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)];
+      M.quad(a.p, b.p, e.p, d.p, a.n, b.n, e.n, d.n);
+    }
+  }
+}
+
+/** Grok Bot: a ball in ink with its two eyes, the upright pills of its mark, standing out of it in paper. */
 function grokbot(M: Mesh) {
   const r = AGENT / 2;
-  const per = r / 10.3;
   M.ink = true;
   M.lathe(
     { origin: [0, 0, 0], along: [0, 0, 1], u: [1, 0, 0], v: [0, 1, 0] },
@@ -166,17 +185,58 @@ function grokbot(M: Mesh) {
     40
   );
   M.ink = false;
-  // Each eye's ends on the mark, and how thick it is, laid onto the front of the ball. The mark has it glancing up and off to its right, so the ball's
-  // turned round and down until it's looking out over the table
-  const [turn, nod] = [-0.42, 0.32];
-  const onBall = ([x, y]: [number, number]): Vec3 => {
-    const [dx, dz] = [(x - 12) * per, (12 - y) * per];
-    const dy = -Math.sqrt(Math.max(0, r * r - dx * dx - dz * dz)) - 2;
-    const [tx, ty] = [dx * Math.cos(turn) - dy * Math.sin(turn), dx * Math.sin(turn) + dy * Math.cos(turn)];
-    return [tx, ty * Math.cos(nod) - dz * Math.sin(nod), ty * Math.sin(nod) + dz * Math.cos(nod) + r];
+  // Each eye as the mark has it, in the ball's radii: its middle across and down from the ball's, and how wide and tall it is. Its face is turned up to
+  // the camera, so it's seen just as the mark draws it
+  const onBall = (x: number, z: number): Vec3 => {
+    const y = -Math.sqrt(Math.max(0, r * r - x * x - z * z)) - 2;
+    return [x, y * Math.cos(-LOOKS) - z * Math.sin(-LOOKS), y * Math.sin(-LOOKS) + z * Math.cos(-LOOKS) + r];
   };
-  for (const [a, b, thick] of [[[11.6, 6.7], [14.6, 10.5], 0.95], [[16.4, 4.6], [19.2, 8.3], 0.6]] as [[number, number], [number, number], number][]) {
-    M.tube(Array.from({ length: 6 }, (_, i) => onBall([a[0] + ((b[0] - a[0]) * i) / 5, a[1] + ((b[1] - a[1]) * i) / 5])), thick * per, 12);
+  for (const [x, down, w, h] of [[-0.422, 0.216, 0.24, 0.55], [0.207, 0.216, 0.26, 0.55]]) {
+    const [from, to] = [-down - (h - w) / 2, -down + (h - w) / 2];
+    const line = Array.from({ length: 6 }, (_, i) => onBall(x * r, (from + ((to - from) * i) / 5) * r));
+    M.tube(line, (w / 2) * r, 12);
+    for (const end of [line[0], line[5]]) ellipsoid(M, end, [(w / 2) * r, (w / 2) * r, (w / 2) * r], 0, 8);
+  }
+}
+
+/** Dot, the first of the dots: a blue cloud of a body with its two eyes inked in a little to its left, and a beret on, tipped down to the other side
+ *  with its nub on top. Its shapes are laid out as its picture has them, in that picture's pixels from the middle of its bottom. */
+function dot(M: Mesh) {
+  const from = M.positions.length;
+  const per = AGENT / 360;
+  const at = (x: number, y: number, deep = 0): Vec3 => [(x - 510) * per, deep * per, (960 - y) * per];
+  // Its body, whose front its eyes are on, then the lumps round it: up under its beret, low on the left, and out on the right
+  const lobes: [number, number, number, number, number][] = [
+    [505, 835, 192, 140, 125],
+    [480, 745, 140, 110, 65],
+    [395, 885, 80, 95, 75],
+    [630, 840, 75, 95, 85],
+  ];
+  M.paint = BLUE;
+  for (const [x, y, rx, ry, rz] of lobes) ellipsoid(M, at(x, y), [rx * per, ry * per, rz * per]);
+  M.paint = 0;
+  M.ink = true;
+  // Its eyes, on the front of whichever lobe comes furthest out there
+  for (const x of [512, 585]) {
+    const y = 822;
+    const front = Math.min(
+      ...lobes.map(([lx, ly, rx, ry, rz]) => {
+        const k = 1 - ((x - lx) / rx) ** 2 - ((y - ly) / rz) ** 2;
+        return k > 0 ? -ry * Math.sqrt(k) : Infinity;
+      })
+    );
+    ellipsoid(M, at(x, y, front + 2), [13 * per, 10 * per, 25 * per], 0, 10);
+  }
+  ellipsoid(M, at(485, 700), [152 * per, 135 * per, 60 * per], 0.2);
+  ellipsoid(M, at(480, 622), [23 * per, 23 * per, 23 * per], 0, 10);
+  M.ink = false;
+  // Sat right in front of the camera, it leans back to look up into it, so its face is seen as its picture has it rather than the top of its beret
+  const [c, s] = [Math.cos(DOT_LEANS), Math.sin(DOT_LEANS)];
+  for (const list of [M.positions, M.normals]) {
+    for (let i = from; i < list.length; i += 3) {
+      const [y, z] = [list[i + 1], list[i + 2]];
+      [list[i + 1], list[i + 2]] = [y * c + z * s, z * c - y * s];
+    }
   }
 }
 
@@ -276,12 +336,16 @@ export function commander(): Blueprint {
     M.ink = false;
   }
 
-  // The three agents playing it, each sat behind its seat across the back, in the order the turn goes: Clawd, Codex and Grok Bot, each its own mark
-  // given depth. Whoever's turn it is comes up off its seat as it swings in
-  const AGENTS = [clawd, codex, grokbot];
-  AGENTS.forEach((agent, n) => {
-    const seat = n + 1;
-    const [x, y] = world(left + third * (n + 0.5) + (n === 2 ? 0.3 : 0), top - 0.95);
+  // The four agents playing it, in the order the turn goes, each its own mark given depth: Clawd, Codex and Grok Bot sat behind the three seats
+  // across the back, and Dot in yours, at the front corner across from the hand. Whoever's turn it is comes up off its seat as it swings in
+  const AGENTS: [(M: Mesh) => void, number, number, number][] = [
+    [clawd, 1, left + third * 0.5, top - 0.95],
+    [codex, 2, left + third * 1.5, top - 0.95],
+    [grokbot, 3, left + third * 2.5 + 0.3, top - 0.95],
+    [dot, 0, left + 0.8, bottom + 0.7],
+  ];
+  AGENTS.forEach(([agent, seat, ax, az], n) => {
+    const [x, y] = world(ax, az);
     part(3.4 + n * 0.25, [0, 220, 260], { idle: (seconds) => ({ offset: [0, 0, 30 * swing(seconds, seat) + 3 * Math.sin(seconds * 1.4 + n)] }) });
     const from = M.positions.length / 3;
     agent(M);
@@ -301,7 +365,7 @@ export function commander(): Blueprint {
   return {
     mesh: M,
     sections,
-    camera: { yaw: 0.12, pitch: 0.75 },
+    camera: { yaw: 0.12, pitch: LOOKS },
     pace: { spread: 0.7, form: 1.1, start: 2, stagger: 0.45, move: 0.5 },
     light: [-0.5, -0.46, 0.72],
     hatch: 4.5,
