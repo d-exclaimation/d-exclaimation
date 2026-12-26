@@ -70,32 +70,32 @@ const pages: Page[] = [
   },
   {
     name: "drifter",
-    titles: ["unnamed trpg"],
+    titles: ["drifter"],
     about:
-      "A hooded drifter up against horrors far bigger than he is. Fights go turn by turn: he picks his move, then dodges theirs on the beat, or doesn't.",
+      "A magic storm stands over a dead city, and something at its heart keeps it growing. The deeper a drifter fights his way in, the bigger the monsters get and the less the world makes sense.",
     links: [{ label: "drifter.talker.dev", href: "https://drifter.talker.dev", external: true }],
     note: "work in progress (demo available)",
   },
   {
     name: "commander",
-    titles: ["magic no gathering"],
+    titles: ["magic with agents"],
     about:
-      "A table of AI agents playing Commander like they mean it. They make deals, point at whoever's ahead, plead for one more turn and break their promises the turn after. The rules come from a modified XMage engine underneath.",
-    links: [],
+      "A table of AI agents playing Commander like they mean it. They make deals, plead for one more turn and break their promises the turn after.",
+    links: [{ label: "watch a turn", href: "/magic/tithe-turn-8x.mp4", external: true }],
     note: "private, not public yet",
   },
   {
     name: "bodyshop",
     titles: ["vroomline"],
     about:
-      "Run a body shop for a day. Write the estimates, fight the insurers, calm the customers and try to stop the crew punching each other. You can also shove your coworkers. It costs money. It's worth it.",
+      "Run a body shop for a day. Write the estimates, fight the insurers and try to stop the crew punching each other.",
     links: [{ label: "bodyshop.talker.dev", href: "https://bodyshop.talker.dev", external: true }],
   },
   {
     name: "exploded",
     titles: ["exploded view"],
     about:
-      "Two idiots share one magic tablet that can build anything. Whoever's holding it gets the powers, so most of the game is throwing it at each other.",
+      "Two idiots share one magic tablet that can build anything, so most of the game is throwing it at each other.",
     links: [{ label: "epc.talker.dev", href: "https://epc.talker.dev", external: true }],
   },
   {

@@ -55,7 +55,12 @@ export type Blueprint = {
   /** Returns to sand and builds again, rather than staying finished. */
   loop?: boolean;
   /** Where the viewer stands. How far back and where it looks are worked out from what is on screen. */
-  camera: { yaw: number; pitch: number };
+  camera: {
+    yaw: number;
+    pitch: number;
+    /** How wide the lens is from the top of the page to the bottom, in degrees. A long one if left out. */
+    lens?: number;
+  };
   /** Somewhere the camera can lean in to, as far as `amount` says from 0 to 1. */
   closeUp?: { focus: Vec3; width: number; height: number; yaw: number; pitch: number; amount: (t: number) => number };
   /** Parts that can be worked by hand. It's told where things landed on the canvas and says if a touch hit one. */
@@ -95,7 +100,6 @@ type Shot = { focus: Vec3; distance: number };
 
 /** Seconds between planned camera positions. */
 const BEAT = 1 / 20;
-const LENS = Math.tan(10 * RAD);
 
 const ease = (t: number) => t * t * (3 - 2 * t);
 const clamp = (v: number) => Math.min(1, Math.max(0, v));
@@ -223,6 +227,8 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: HTMLElement, bl
   const { mesh, sections, cuts = [], jets, flame, camera, loop = true } = blueprint;
   const pace = blueprint.pace ?? { spread: 2.3, form: 1.9, start: 4.7, stagger: 2.8, move: 0.6 };
   const light = norm(blueprint.light ?? [-0.3, -0.55, 0.78]);
+  const view = (camera.lens ?? 20) * RAD;
+  const LENS = Math.tan(view / 2);
   if (sections.length > MAX_SECTIONS) throw new Error(`Too many sections: ${sections.length}`);
   if (cuts.length > MAX_CUTS) throw new Error(`Too many cuts: ${cuts.length}`);
   if (jets && jets.nozzles.length > MAX_JETS) throw new Error(`Too many jets: ${jets.nozzles.length}`);
@@ -519,7 +525,7 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: HTMLElement, bl
       turns.set([angle, s.pivot?.[0] ?? 0, s.pivot?.[1] ?? 0, s.upright ? -1 : (pose?.squash ?? 1)], i * 4);
     });
 
-    const viewProjection = multiply(perspective(20 * RAD, W / H, NEAR, FAR, shiftX, shiftY), lookAt(eye, focus, [0, 0, 1]));
+    const viewProjection = multiply(perspective(view, W / H, NEAR, FAR, shiftX, shiftY), lookAt(eye, focus, [0, 0, 1]));
     lens = viewProjection;
 
     gl.viewport(0, 0, W * ratio, H * ratio);
