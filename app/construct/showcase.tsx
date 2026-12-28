@@ -85,6 +85,14 @@ const pages: Page[] = [
     note: "private, not public yet",
   },
   {
+    name: "boxed",
+    titles: ["boxed in"],
+    about:
+      "A psychological puzzle about talking your way out alive. One room filling with water, one revolver on the table, and only one of you gets to leave. Everyone thinks they're all agents. One of them is you.",
+    links: [],
+    note: "internal test only",
+  },
+  {
     name: "bodyshop",
     titles: ["vroomline"],
     about:

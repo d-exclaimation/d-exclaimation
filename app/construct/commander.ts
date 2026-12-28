@@ -10,9 +10,8 @@
 
 import type { Blueprint, Section } from "./engine";
 import { Mesh, add, cross, norm, scale, sub, type Vec3 } from "./mesh";
+import { U, blink, lying, model, plate, room, smooth, type Frame, type Model } from "./posed";
 
-/** Construct units to one of the game's, which is a card's height. */
-const U = 110;
 const CARD_W = 63 / 88;
 /** How far down the camera looks, and how wide it sees. */
 const LOOKS = 0.5;
@@ -27,8 +26,6 @@ const SEATS = 4;
 // The page's colours for the three of them, for your own hands and for Dots' beret, which are the game's
 const [CLAUDE, DOTS, GEMINI, PAW, FELT] = [9, 10, 11, 12, 13];
 
-/** A model as the game had it posed: thousandths of its units, normals out of 127, and corners. */
-type Model = { p: string; n: string; i: string };
 type Scene = {
   people: Record<"gemini" | "dots" | "claude", { body: Model; beret?: Model; eyes: number[][]; fan: number[][] }>;
   /** Your cards as your eye sees them: across, up and away, how far each leans, and its height. Then your two hands. */
@@ -41,62 +38,11 @@ type Scene = {
   table: [number, number, number, number];
 };
 
-const smooth = (t: number) => {
-  const k = Math.min(1, Math.max(0, t));
-  return k * k * (3 - 2 * k);
-};
-
 /** How far into its attack a seat is: forward and tapped on its turn, back and straight up after. */
 const swing = (seconds: number, seat: number) => {
   const into = (((seconds - seat * TURN) % (TURN * SEATS)) + TURN * SEATS) % (TURN * SEATS);
   return smooth((into - 0.4) / 0.35) * (1 - smooth((into - TURN + 0.4) / 0.35));
 };
-
-/** Eyes shut for a moment every few seconds, each pair on its own time. */
-const blink = (seconds: number, lag: number) => {
-  const shut = (seconds + lag * 1.7) % 4.6;
-  return shut < 0.18 ? Math.max(0.08, Math.abs(shut - 0.09) / 0.09) : 1;
-};
-
-/** From the game's room, x across, y up and z towards you, to the construct's. */
-const room = ([x, y, z]: Vec3): Vec3 => [x * U, -z * U, y * U];
-
-function bytes(text: string) {
-  const raw = atob(text);
-  const out = new Uint8Array(raw.length);
-  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
-  return out.buffer;
-}
-
-/** One of the game's models, put through `at` for its points and `facing` for which way they look. */
-function model(M: Mesh, { p, n, i }: Model, at: (p: Vec3) => Vec3, facing: (n: Vec3) => Vec3) {
-  const points = new Int16Array(bytes(p));
-  const normals = new Int8Array(bytes(n));
-  const corners = new Uint16Array(bytes(i));
-  const read = (list: Int16Array | Int8Array, k: number, by: number): Vec3 => [list[k * 3] / by, list[k * 3 + 1] / by, list[k * 3 + 2] / by];
-  for (let t = 0; t < corners.length; t += 3) {
-    const [a, b, c] = [corners[t], corners[t + 1], corners[t + 2]];
-    const [pa, pb, pc] = [a, b, c].map((k) => at(read(points, k, 1000)));
-    const [na, nb, nc] = [a, b, c].map((k) => norm(facing(read(normals, k, 127))));
-    M.quad(pa, pb, pc, pc, na, nb, nc, nc);
-  }
-}
-
-/** A card's own directions in the construct: its middle, a card's height across, down and out of its face. */
-type Frame = { o: Vec3; across: Vec3; down: Vec3; out: Vec3 };
-
-/** A thin plate on a card, from `lo` to `hi` out of its face, over a rectangle of it in card heights from its middle. Its face can be `lean`ed off the light,
- *  the same way whichever way the card lies, so it's hatched that much darker. */
-function plate(M: Mesh, { o, across, down, out }: Frame, [u0, v0, u1, v1]: number[], lo: number, hi: number, lean = 0) {
-  const at = (u: number, v: number, h: number) => add(add(o, scale(across, u)), add(scale(down, v), scale(norm(out), h)));
-  const [a, b, c, d] = [[u0, v1], [u1, v1], [u1, v0], [u0, v0]];
-  const face = norm(add(norm(out), [lean, 0, 0]));
-  M.quad(at(a[0], a[1], hi), at(b[0], b[1], hi), at(c[0], c[1], hi), at(d[0], d[1], hi), face);
-  M.quad(at(d[0], d[1], lo), at(c[0], c[1], lo), at(b[0], b[1], lo), at(a[0], a[1], lo), scale(norm(out), -1));
-  for (const [p, q, way] of [[a, b, down], [b, c, across], [c, d, scale(down, -1)], [d, a, scale(across, -1)]] as [number[], number[], Vec3][]) {
-    M.quad(at(p[0], p[1], lo), at(q[0], q[1], lo), at(q[0], q[1], hi), at(p[0], p[1], hi), norm(way));
-  }
-}
 
 const HALF = CARD_W / 2;
 /** A card face up: its black border, then its name, its picture and its words, as dark a picture as `tone` says. `close` is for one near enough to read. */
@@ -129,12 +75,6 @@ function back(M: Mesh, f: Frame, thick = 1.4) {
   M.ink = false;
   plate(M, f, [-HALF + 0.1, -0.4, HALF - 0.1, 0.4], thick + 0.3, thick + 0.6);
 }
-
-/** A card lying on the table, turned to face its owner and round again if it's tapped. */
-const lying = (x: number, y: number, z: number, turn: number, size = 1): Frame => {
-  const [c, s] = [Math.cos(turn), Math.sin(turn)];
-  return { o: room([x, y, z]), across: scale(room([c, 0, -s]), size), down: scale(room([s, 0, c]), size), out: [0, 0, 1] };
-};
 
 export async function commander(): Promise<Blueprint> {
   const scene: Scene = await fetch("/magic/table.json").then((r) => r.json());

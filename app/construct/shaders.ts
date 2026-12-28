@@ -16,6 +16,9 @@ export const NEAR = 200;
 /** Furthest the camera sees, which has to clear a long construct framed on a narrow phone. */
 export const FAR = 40000;
 
+/** How many colours every construct has to hand. A blueprint's own are counted on from these. */
+export const PALETTE = 13;
+
 const PAPER = "0.957, 0.953, 0.937";
 const INK = "0.078, 0.078, 0.078";
 
@@ -133,6 +136,7 @@ in vec2 vUv;
 uniform sampler2D uA;
 uniform sampler2D uB;
 uniform sampler2D uZ;
+uniform sampler2D uTints;
 uniform vec2 uPx;
 uniform float uLine;
 uniform float uHatch;
@@ -145,6 +149,11 @@ float lin(float z) {
   float n = ${NEAR.toFixed(1)};
   float f = ${FAR.toFixed(1)};
   return (2.0 * n * f) / (f + n - (2.0 * z - 1.0) * (f - n));
+}
+// What a blueprint's own colour is outlined in, and whether it's outlined in anything but ink
+vec4 outline(float paint) {
+  int i = int(paint + 0.5) - ${PALETTE + 2};
+  return i < 0 ? vec4(0.0) : texelFetch(uTints, ivec2(i, 1), 0);
 }
 void main() {
   // Most of the page is bare, so leave before doing any work if nothing is close enough to draw
@@ -167,15 +176,19 @@ void main() {
   vec3 n = a.xyz * 2.0 - 1.0;
 
   float edge = 0.0;
+  // Light has no ink round it, only a deeper shade of itself, whether the edge is its own or falls on what's beside it
+  vec4 own = outline(b.a);
+  vec4 rim = vec4(0.0);
   vec2 dirs[4] = vec2[4](vec2(1, 0), vec2(-1, 0), vec2(0, 1), vec2(0, -1));
   for (int i = 0; i < 4; i++) {
     vec2 q = uv + dirs[i] * uPx * uLine;
     vec4 c = texture(uA, q);
-    if (abs(c.a - a.a) > 0.001) edge = 1.0;
-    if (solid && c.a > 0.001) {
-      vec3 m = c.xyz * 2.0 - 1.0;
-      if (dot(m, n) < 0.8) edge = 1.0;
-    }
+    // (and none of its own folds are drawn, or it'd be all lines)
+    bool meets = abs(c.a - a.a) > 0.001 || (own.a < 0.5 && solid && c.a > 0.001 && dot(c.xyz * 2.0 - 1.0, n) < 0.8);
+    if (!meets) continue;
+    vec4 theirs = own.a > 0.5 ? own : outline(texture(uB, q).a);
+    if (theirs.a > 0.5) rim = theirs;
+    else edge = 1.0;
   }
   if (solid) {
     // Whole pixels either side, or uneven rounding makes any slope read as a crease
@@ -184,13 +197,18 @@ void main() {
     float here = 2.0 * lin(texture(uZ, mid).r);
     float zx = lin(texture(uZ, mid + vec2(step.x, 0.0)).r) + lin(texture(uZ, mid - vec2(step.x, 0.0)).r) - here;
     float zy = lin(texture(uZ, mid + vec2(0.0, step.y)).r) + lin(texture(uZ, mid - vec2(0.0, step.y)).r) - here;
-    if (abs(zx) > 7.0 || abs(zy) > 7.0) edge = 1.0;
+    float drop = own.a > 0.5 ? 60.0 : 7.0;
+    if (abs(zx) > drop || abs(zy) > drop) {
+      if (own.a > 0.5) rim = own;
+      else edge = 1.0;
+    }
   }
+  if (own.a > 0.5) edge = 0.0;
 
   float ink = edge;
   if (solid) {
     float l = dot(n, uLight);
-    float dark = clamp((0.62 - l) / 0.8, 0.0, 1.0);
+    float dark = own.a > 0.5 ? 0.0 : clamp((0.62 - l) / 0.8, 0.0, 1.0);
     float patches = smoothstep(0.22, 0.6, vnoise(b.xyz * 0.012 + 3.0));
     float soft = 1.5 / uHatch;
     float w1 = dark * 0.62 * patches;
@@ -207,8 +225,15 @@ void main() {
   vec3 page = vec3(${PAPER});
   vec3 pen = vec3(${INK});
   if (b.a > 1.5) {
-    vec3 palette[13] = vec3[13](vec3(0.87, 0.2, 0.17), vec3(0.96, 0.53, 0.11), vec3(0.98, 0.78, 0.13), vec3(0.28, 0.67, 0.32), vec3(0.1, 0.52, 0.86), vec3(0.66, 0.91, 0.8), vec3(0.6, 0.6, 0.58), vec3(0.59, 0.71, 0.72), vec3(0.98, 0.48, 0.16), vec3(0.18, 0.5, 1.0), vec3(0.54, 0.46, 0.84), vec3(0.83, 0.82, 0.79), vec3(0.3, 0.3, 0.3));
-    page = palette[int(b.a + 0.5) - 2];
+    vec3 palette[${PALETTE}] = vec3[${PALETTE}](vec3(0.87, 0.2, 0.17), vec3(0.96, 0.53, 0.11), vec3(0.98, 0.78, 0.13), vec3(0.28, 0.67, 0.32), vec3(0.1, 0.52, 0.86), vec3(0.66, 0.91, 0.8), vec3(0.6, 0.6, 0.58), vec3(0.59, 0.71, 0.72), vec3(0.98, 0.48, 0.16), vec3(0.18, 0.5, 1.0), vec3(0.54, 0.46, 0.84), vec3(0.83, 0.82, 0.79), vec3(0.3, 0.3, 0.3));
+    int i = int(b.a + 0.5) - 2;
+    page = i < ${PALETTE} ? palette[i] : texelFetch(uTints, ivec2(i - ${PALETTE}, 0), 0).rgb;
+    // Its sides are in its own shade, where paper's would be hatched
+    if (own.a > 0.5) page = mix(page, own.rgb, 0.75 * clamp((0.62 - dot(n, uLight)) / 0.8, 0.0, 1.0));
+  }
+  if (rim.a > 0.5 && ink < 1.0) {
+    pen = rim.rgb;
+    ink = 1.0;
   }
   if (solid && uFire.w > 0.0) {
     float along = (b.x - uFire.x) / uFire.y;

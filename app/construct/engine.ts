@@ -43,9 +43,14 @@ export type Section = {
   idle?: (seconds: number, turned: number) => { offset?: Vec3; squash?: number; angle?: number; form?: number };
 };
 
+/** A colour a construct brings with it, and what it's outlined in, for things made of light that ink would only put out. */
+export type Tint = { face: Vec3; line?: Vec3 };
+
 export type Blueprint = {
   mesh: Mesh;
   sections: Section[];
+  /** Colours of its own, painted by counting on past the ones every construct has. */
+  tints?: Tint[];
   /** Circles cut from marked surfaces, as [x, z, radius]. */
   cuts?: Vec3[];
   /** Nozzles that fire sand along `blast` when finished. */
@@ -286,6 +291,21 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: HTMLElement, bl
   gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
   const emptyVao = gl.createVertexArray();
   gl.bindVertexArray(null);
+
+  // Its own colours in one row, and what each is outlined in under it
+  const { tints = [] } = blueprint;
+  const wideTints = Math.max(1, tints.length);
+  const dyes = new Uint8Array(wideTints * 8);
+  tints.forEach(({ face, line }, i) => {
+    dyes.set([...face.map((c) => Math.round(c * 255)), 255], i * 4);
+    if (line) dyes.set([...line.map((c) => Math.round(c * 255)), 255], (wideTints + i) * 4);
+  });
+  const tintsTexture = gl.createTexture()!;
+  gl.bindTexture(gl.TEXTURE_2D, tintsTexture);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, wideTints, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, dyes);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.bindTexture(gl.TEXTURE_2D, null);
 
   const meshProgram = compile(gl, MESH_VS, MESH_FS);
   const inkProgram = compile(gl, QUAD_VS, INK_FS);
@@ -551,13 +571,14 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: HTMLElement, bl
     gl.disable(gl.DEPTH_TEST);
     gl.depthMask(false);
     gl.useProgram(inkProgram.id);
-    [rt.a, rt.b, rt.z].forEach((tex, i) => {
+    [rt.a, rt.b, rt.z, tintsTexture].forEach((tex, i) => {
       gl.activeTexture(gl.TEXTURE0 + i);
       gl.bindTexture(gl.TEXTURE_2D, tex);
     });
     gl.uniform1i(inkProgram.u.uA, 0);
     gl.uniform1i(inkProgram.u.uB, 1);
     gl.uniform1i(inkProgram.u.uZ, 2);
+    gl.uniform1i(inkProgram.u.uTints, 3);
     gl.uniform2f(inkProgram.u.uPx, 1 / (W * ratio), 1 / (H * ratio));
     gl.uniform1f(inkProgram.u.uLine, 1.1 * ratio);
     gl.uniform1f(inkProgram.u.uHatch, blueprint.hatch * ratio);
@@ -568,7 +589,7 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: HTMLElement, bl
     gl.uniform1f(inkProgram.u.uWash, t > locked ? (blueprint.flash?.(t - locked) ?? 0) : 0);
     gl.bindVertexArray(emptyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 4; i++) {
       gl.activeTexture(gl.TEXTURE0 + i);
       gl.bindTexture(gl.TEXTURE_2D, null);
     }
@@ -696,6 +717,7 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: HTMLElement, bl
     destroy: () => {
       stop();
       buffers.forEach((b) => gl.deleteBuffer(b));
+      gl.deleteTexture(tintsTexture);
     },
   };
 }
