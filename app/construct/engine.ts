@@ -46,11 +46,17 @@ export type Section = {
 /** A colour a construct brings with it, and what it's outlined in, for things made of light that ink would only put out. */
 export type Tint = { face: Vec3; line?: Vec3 };
 
+/** One drawing of one of a film's shapes: where it goes, how big, how much of it is there, and which thing it is, so it's outlined against the others. */
+export type Stamp = { shape: number; shift: Vec3; size: number; form: number; as: number };
+
 export type Blueprint = {
   mesh: Mesh;
   sections: Section[];
   /** Colours of its own, painted by counting on past the ones every construct has. */
   tints?: Tint[];
+  /** Things that change too fast to be parts, each drawn wherever `at` says once the construct is whole. `shape` builds one the first time it's wanted,
+   *  within 1365 units of its own middle, and they're got ready in order while nothing's waiting on them. */
+  film?: { shapes: number; shape: (index: number) => Mesh; at: (seconds: number) => Stamp[] };
   /** Circles cut from marked surfaces, as [x, z, radius]. */
   cuts?: Vec3[];
   /** Nozzles that fire sand along `blast` when finished. */
@@ -102,6 +108,11 @@ export type Construct = {
 
 type Program = { id: WebGLProgram; u: Record<string, WebGLUniformLocation> };
 type Shot = { focus: Vec3; distance: number };
+
+/** How finely a film's shapes are kept, in steps to a unit. */
+const FINE = 24;
+/** Milliseconds of each frame that go on getting the rest of a film ready. */
+const SPARE = 3;
 
 /** Seconds between planned camera positions. */
 const BEAT = 1 / 20;
@@ -229,7 +240,7 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: HTMLElement, bl
   if (!gl) throw new Error("WebGL2 is unavailable");
   if (!gl.getExtension("EXT_color_buffer_float")) throw new Error("Float render targets are unavailable");
 
-  const { mesh, sections, cuts = [], jets, flame, camera, loop = true } = blueprint;
+  const { mesh, sections, cuts = [], jets, flame, film, camera, loop = true } = blueprint;
   const pace = blueprint.pace ?? { spread: 2.3, form: 1.9, start: 4.7, stagger: 2.8, move: 0.6 };
   const light = norm(blueprint.light ?? [-0.3, -0.55, 0.78]);
   const view = (camera.lens ?? 20) * RAD;
@@ -262,8 +273,15 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: HTMLElement, bl
     for (let c = 0; c < 3; c++) core[id * 3 + c] /= tally[id] || 1;
   }
 
+  // Where each part is in the mesh, so only the ones that are there get drawn
+  const runs: { id: number; from: number; count: number }[] = [];
+  for (let v = 0; v < vertices; v++) {
+    if (runs.at(-1)?.id !== section[v]) runs.push({ id: section[v], from: v, count: 0 });
+    runs[runs.length - 1].count++;
+  }
+
   const buffers: WebGLBuffer[] = [];
-  const buffer = (data: Float32Array) => {
+  const buffer = (data: BufferSource) => {
     const b = gl.createBuffer()!;
     buffers.push(b);
     gl.bindBuffer(gl.ARRAY_BUFFER, b);
@@ -292,20 +310,66 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: HTMLElement, bl
   const emptyVao = gl.createVertexArray();
   gl.bindVertexArray(null);
 
-  // Its own colours in one row, and what each is outlined in under it
+  // A film's shapes, four corners to a quad and every one of them joined up the same way
+  type Shape = { vao: WebGLVertexArrayObject; count: number };
+  const shapes: Shape[] = [];
+  const joins = film ? gl.createBuffer()! : null;
+  if (joins) buffers.push(joins);
+  let joined = 0;
+  const ready = (index: number): Shape => {
+    if (shapes[index]) return shapes[index];
+    const { positions, normals, marks } = film!.shape(index);
+    const quads = marks.length / 6;
+    const corners = new Int16Array(quads * 4 * 8);
+    for (let q = 0; q < quads; q++) {
+      // (the mesh has each as two triangles, which share the first and third)
+      [0, 1, 2, 5].forEach((k, i) => {
+        const from = q * 6 + k;
+        const to = (q * 4 + i) * 8;
+        for (let c = 0; c < 3; c++) {
+          corners[to + c] = Math.round(positions[from * 3 + c] * FINE);
+          corners[to + 4 + c] = Math.round(normals[from * 3 + c] * 32767);
+        }
+        corners[to + 3] = marks[from];
+      });
+    }
+    const vao = gl.createVertexArray()!;
+    gl.bindVertexArray(vao);
+    buffer(corners);
+    ([[0, 3, false, 0], [1, 3, true, 8], [3, 1, false, 6]] as const).forEach(([at, size, whole, offset]) => {
+      gl.enableVertexAttribArray(at);
+      gl.vertexAttribPointer(at, size, gl.SHORT, whole, 16, offset);
+    });
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, joins);
+    if (quads > joined) {
+      joined = Math.max(quads, joined * 2, 1 << 14);
+      const order = new Uint32Array(joined * 6);
+      for (let q = 0; q < joined; q++) order.set([q * 4, q * 4 + 1, q * 4 + 2, q * 4, q * 4 + 2, q * 4 + 3], q * 6);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, order, gl.STATIC_DRAW);
+    }
+    gl.bindVertexArray(null);
+    return (shapes[index] = { vao, count: quads * 6 });
+  };
+
+  // Its own colours in one row, and what each is outlined in under it. A film can bring more as it goes
   const { tints = [] } = blueprint;
-  const wideTints = Math.max(1, tints.length);
-  const dyes = new Uint8Array(wideTints * 8);
-  tints.forEach(({ face, line }, i) => {
-    dyes.set([...face.map((c) => Math.round(c * 255)), 255], i * 4);
-    if (line) dyes.set([...line.map((c) => Math.round(c * 255)), 255], (wideTints + i) * 4);
-  });
   const tintsTexture = gl.createTexture()!;
-  gl.bindTexture(gl.TEXTURE_2D, tintsTexture);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, wideTints, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, dyes);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-  gl.bindTexture(gl.TEXTURE_2D, null);
+  let dyed = -1;
+  const dye = () => {
+    if (dyed === tints.length) return;
+    dyed = tints.length;
+    const across = Math.max(1, dyed);
+    const dyes = new Uint8Array(across * 8);
+    tints.forEach(({ face, line }, i) => {
+      dyes.set([...face.map((c) => Math.round(c * 255)), 255], i * 4);
+      if (line) dyes.set([...line.map((c) => Math.round(c * 255)), 255], (across + i) * 4);
+    });
+    gl.bindTexture(gl.TEXTURE_2D, tintsTexture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, across, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, dyes);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+  };
 
   const meshProgram = compile(gl, MESH_VS, MESH_FS);
   const inkProgram = compile(gl, QUAD_VS, INK_FS);
@@ -564,8 +628,19 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: HTMLElement, bl
     gl.uniform3fv(meshProgram.u.uCuts, cutData);
     gl.uniform1i(meshProgram.u.uCutCount, cuts.length);
     gl.uniform4fv(meshProgram.u.uTurn, turns);
+    gl.uniform4f(meshProgram.u.uStamp, 0, 0, 0, 0);
     gl.bindVertexArray(meshVao);
-    gl.drawArrays(gl.TRIANGLES, 0, vertices);
+    runs.forEach(({ id, from, count }) => forms[id] > 0 && gl.drawArrays(gl.TRIANGLES, from, count));
+    if (film && turning > 0 && t > locked) {
+      for (const { shape, shift, size, form, as } of film.at(t - locked)) {
+        const { vao, count } = ready(shape);
+        gl.uniform4f(meshProgram.u.uStamp, ...shift, size / FINE);
+        gl.uniform2f(meshProgram.u.uStamped, MAX_SECTIONS + as, form);
+        gl.bindVertexArray(vao);
+        gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0);
+      }
+    }
+    dye();
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, rt.flat);
     gl.disable(gl.DEPTH_TEST);
@@ -671,11 +746,14 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: HTMLElement, bl
     render(clock);
   };
 
+  let made = 0;
   const tick = (now: number) => {
     raf = requestAnimationFrame(tick);
     const delta = Math.min((now - last) / 1000, 1 / 20);
     last = now;
     step(delta);
+    const until = performance.now() + SPARE;
+    while (film && made < film.shapes && performance.now() < until) ready(made++);
   };
 
   const stop = () => {
@@ -693,7 +771,9 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: HTMLElement, bl
     clock = 0;
     turning = 0;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      render(locked + 0.1);
+      // Just into the first of whatever it goes round, and after the page before has wiped the canvas
+      turning = Number.EPSILON;
+      raf = requestAnimationFrame(() => render(locked + 0.1));
       return;
     }
     raf = requestAnimationFrame((now) => {
@@ -717,6 +797,7 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: HTMLElement, bl
     destroy: () => {
       stop();
       buffers.forEach((b) => gl.deleteBuffer(b));
+      shapes.forEach((shape) => gl.deleteVertexArray(shape.vao));
       gl.deleteTexture(tintsTexture);
     },
   };

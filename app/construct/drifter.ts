@@ -2,15 +2,17 @@
 //  drifter.ts
 //  d-exclaimation
 //
-//  The Drifter game's fights, eight moments of them going round, each to sand as the next comes out of it. On the quay: the Heart Hoarder's Heartstorm
-//  coming down round him, his Star Blast right across it, its ring sweeping over him as he rolls, his Glyph Slash, and the two of it with him in the middle.
-//  With Eleanor: her Thousand Cuts hanging on three machines in the grown forest, then on the Hoarder out on the tram tracks, and her cutting it from behind.
-//  Everyone in them and everything they throw is the game's own drawing in the game's own colours, taken off the game as it drew that moment
-//  (public/drifter/fight.png, and where each stood in fight.json), given depth pixel for pixel. The ground's the game's too, tile for tile, but it's only
-//  a place, so it stays paper and ink
+//  The Drifter game being played, eight moments of it going round, each coming out of sand, moving for a few seconds, and going back to sand for the next.
+//  His and Eleanor's take turns. The Heart Hoarder's Heartstorm, caught once he's already rolled out of the first of it; her Thousand Cuts through three
+//  machines in the grown forest; his Star Blast; her cutting the Hoarder from behind on the tram tracks; the Hoarder stepping out of the ground beside him
+//  to throw swords at him; her Thousand Cuts on the Hoarder; his rifle, rolling between shots; and him and Kit running up the broken viaduct as it's torn
+//  up behind them.
+//  Everyone in them and everything they throw is the game's own drawing in the game's own colours, taken off the game twenty times a second as it was
+//  played (public/drifter/fight.webp, and where each was in fight.json), given depth pixel for pixel. The ground's the game's too, tile for tile, and
+//  breaks as it does there, but it's only a place, so it stays paper and ink
 //
 
-import type { Blueprint, Section, Tint } from "./engine";
+import type { Blueprint, Section, Stamp, Tint } from "./engine";
 import { Mesh, add, dot, norm, scale, sub, type Vec3 } from "./mesh";
 import { brightness } from "./voxels";
 
@@ -22,65 +24,91 @@ const PIXELS = 29.5;
 const PITCH = (30 * Math.PI) / 180;
 const VIEW: Vec3 = [0, Math.sin(PITCH), Math.cos(PITCH)];
 const PEN = 27.43;
+/** One of the game's pixels of height, in metres. */
+const PX = 1 / (PIXELS * VIEW[2]);
 
-/** A drawing on the sheet: the rectangle it's cut from, where in the room it stands, and where its top left pixel is from there, across and up the page. */
-type Drawing = { cut: [number, number, number, number]; at: Vec3; left: number; top: number; scale: number };
+/** A drawing: which it is on the sheet, where in the room it stands, and where its top left pixel is from there, across and up the page. */
+type Drawing = { draw: number; at: Vec3; left: number; top: number; scale: number };
 /** Who or what it is, and whether the game draws it over him or behind him. */
-type Card = Drawing & { who: "him" | "her" | "kit" | "it" | "sword" | "burst"; order: number };
-/** A stroke of the game's pen through the room, each point with how far along it is. Past 3.5 its style is the Hoarder's red, under that his light. */
-type Stroke = { weight: number; style: number; points: [number, number, number, number][] };
-/** Her cuts hang on whoever she's cut, each lot in the middle of one of them. */
-type Moment = { cards: Card[]; strokes: Stroke[]; light?: Drawing; pools?: Drawing[]; cuts?: Drawing & { marks: Vec3[] } };
-type Fight = { moments: Record<(typeof ORDER)[number]["name"], Moment>; lamp: Drawing; plants: Drawing[] };
+const WHO = ["him", "her", "kit", "it", "sword", "burst", "rifle"] as const;
+type Card = Drawing & { who: (typeof WHO)[number]; order: number };
+/** A stroke of the game's pen through the room: how wide, its style (past 3.5 is the Hoarder's red), and each point with how far along it is. */
+type Stroke = [weight: number, style: number, points: [number, number, number, number][]];
+/** What the game draws flat on its page over everyone: his cannon and the light out of it, from here to there in its own pixels, or her cuts, each lot
+ *  hung on the middle of whoever she's cut. */
+type Flash = Drawing & { from?: [number, number]; to?: [number, number]; marks?: Vec3[] };
+/** A twentieth of a second of it. Its cards are packed: which drawing, who, where in the room, its corner, its scale, and its order. */
+type Frame = { c: number[][]; s?: Stroke[]; f?: Flash };
+type Fight = {
+  pieces: [number, number, number, number][];
+  moments: Record<Name, Frame[]>;
+  lamp: Drawing;
+  plants: Drawing[];
+  road: (Omit<Drawing, "at"> & { tile: [number, number] })[];
+};
 
 /** In the order they come round, and where each is. */
 const ORDER = [
   { name: "storm", place: "quay" },
-  { name: "blast", place: "quay" },
   { name: "cuts", place: "forest" },
+  { name: "blast", place: "quay" },
   { name: "crescent", place: "street" },
+  { name: "swords", place: "quay" },
   { name: "tracks", place: "street" },
-  { name: "whirl", place: "quay" },
-  { name: "slash", place: "quay" },
-  { name: "crossfire", place: "quay" },
+  { name: "rifle", place: "quay" },
+  { name: "run", place: "road" },
 ] as const;
+type Name = (typeof ORDER)[number]["name"];
 type Place = (typeof ORDER)[number]["place"];
-/** How long each holds once it's whole, how long one takes to go to sand and the next to come out of it, and how far behind the one before each of
- *  its pieces comes, in seconds. */
-const SWAP = { hold: 5, turn: 1.1, after: 0.05 };
+/** Frames a second. */
+const RATE = 20;
+/** Seconds: how long each takes to come out of sand and to go back to it, how long it holds before it moves and after, and how far behind the one
+ *  before each of its pieces comes. */
+const SWAP = { turn: 1.1, lead: 0.35, tail: 0.5, after: 0.06 };
 
 /** How deep each is made, in metres. */
-const DEEP = { him: 0.34, her: 0.34, kit: 0.34, it: 0.6, sword: 0.12, burst: 0.14 };
+const DEEP = { him: 0.34, her: 0.34, kit: 0.34, it: 0.6, sword: 0.12, burst: 0.14, rifle: 0.1 };
 /** What light and hot metal are outlined in, rather than ink: his, the Hoarder's, the machines', and her cuts. */
 const COLD: Vec3 = [0.1, 0.42, 0.68];
+/** His rifle's too thin for that, so it's a lighter one. */
+const CLEAR: Vec3 = [0.2, 0.62, 0.84];
 const HOT: Vec3 = [0.52, 0.03, 0.07];
 const MOLTEN: Vec3 = [0.62, 0.24, 0.02];
 const KEEN: Vec3 = [0.7, 0.75, 0.2];
+/** The Hoarder's swords as they come down. */
+const LIT: Vec3 = [0.72, 0.1, 0.08];
+/** A crack in the ground's its own colour to its edges, and down its middle too. */
+const EMBER: Vec3 = [0.83, 0.1, 0.15];
+const CORE: Vec3 = [1, 0.54, 0.43];
 
-/** The Star Blast's drawing, in its pixels: the middle of the cannon, where the light ends, how thick the light is from its middle, how far out the cannon's
- *  pieces go, and the middle of its rings, which stand square across the light and so lean this much nearer with each pixel across. */
-const LIGHT = { from: [37, 85], to: [262, 65], thick: 13, cannon: 27, rings: 62, lean: 2.2 };
+/** The Star Blast, in its drawing's pixels: how thick the light is from its middle, and how far out from its start the cannon's pieces go. */
+const LIGHT = { thick: 13, cannon: 27 };
 
 /** A side of one of the quay's tiles in metres across the page: they're laid corner on. */
 const TILE = 1.0847;
 /** The piece of the quay that's here: its tiles by how far across and how far down the page they are. */
-const HERE = { across: [67, 78], down: [27, 43] };
+const HERE = { across: [66, 78], down: [30, 46] };
 /** How high the wall along its edge is, how deep the channel through it goes, and how thick the piece is cut, in metres. */
 const LIP = 0.744;
 const SUNK = -1.5;
 const CUT = -0.95;
-/** Each place: its middle in the game's room, and how big it's drawn. The forest's the widest fight, so the game stands further back for it. */
+/** Each place: its middle in the game's room, and how big it's drawn. The wider the fight, the further back the game stands for it. */
 const PLACES: Record<Place, { middle: Vec3; size: number }> = {
-  quay: { middle: [79, 0, 40], size: 1 },
-  forest: { middle: [8.14, 0.313, 38.4], size: 0.87 },
-  street: { middle: [4.9, 0, 40], size: 1 },
+  quay: { middle: [78.6, 0, 42], size: 1 },
+  forest: { middle: [6, 0.313, 39.4], size: 0.8 },
+  street: { middle: [3.8, 0, 40.4], size: 0.9 },
+  road: { middle: [0, 0, 0], size: 0.84 },
 };
 /** The pieces of the forest and the street that are here, as the quay's is; which of the forest's tiles are still paved, the rest being grown over; and
  *  the two tiles across that the street's tracks run along. */
-const FOREST = { across: [1, 14], down: [23, 41] };
-const STREET = { across: [-1, 10], down: [30, 42] };
+const FOREST = { across: [-3, 13], down: [28, 43] };
+const STREET = { across: [-4, 10], down: [30, 43] };
 const PAVED = new Set(["14,14", "15,15", "15,16", "16,15", "16,16", "17,15", "22,15", "22,16", "23,14", "23,16", "24,16", "19,19", "19,20"]);
 const TRACKS = [20, 21];
+/** The viaduct's outer line (pursuit/rifts.ts, `spur`): the tiles across it, the two its rails are on, where the break starts, how fast it comes up the
+ *  line in tiles a second, how far what it breaks drops in pixels, how long a tile glows before it goes, and how far into that he's running. How many
+ *  rows of it there are ahead of him and behind him, and how many go by. */
+const LINE = { across: [-8, -2], rails: [-4, -3], origin: [-4, 59], speed: 5.53, depth: 186, glow: 0.58, breaks: 1.4, since: 1.1, ahead: 4, behind: 8, rows: 20 };
 
 /** Where the sun is. */
 const SUN: Vec3 = [-0.45, -0.7, 0.55];
@@ -91,23 +119,6 @@ const smooth = (t: number) => {
   const k = Math.min(1, Math.max(0, t));
   return k * k * (3 - 2 * k);
 };
-/** How much of one of them is there, given the seconds since the first was whole: each holds, goes to sand, and the next comes out of it. A place holds
- *  for as many of them as are on it. */
-const shown = (moment: number, seconds: number, count = 1) => {
-  const { hold, turn } = SWAP;
-  const each = hold + 2 * turn;
-  const all = ORDER.length * each;
-  const held = count * each - 2 * turn;
-  const t = ((((seconds - moment * each + turn) % all) + all) % all) - turn;
-  return t < 0 ? smooth((t + turn) / turn) : t < held ? 1 : t < held + turn ? 1 - smooth((t - held) / turn) : 0;
-};
-/** The same for a place, from the first of the moments on it to the last, right round past the end if that's how they fall. */
-const standing = (place: Place, seconds: number) => {
-  const on = ORDER.map((m) => m.place === place);
-  const first = on.findIndex((is, i) => is && !on[(i + on.length - 1) % on.length]);
-  return shown(first, seconds, on.filter(Boolean).length);
-};
-
 /** How high the quay stands at one of its tiles, or nothing where it's the water. */
 function quay(u: number, v: number) {
   if (u - v < HERE.across[0] || u - v > HERE.across[1] || u + v < HERE.down[0] || u + v > HERE.down[1]) return null;
@@ -124,7 +135,7 @@ type Pixel = { paint: number; lo: number; hi: number };
 export async function drifter(): Promise<Blueprint> {
   const [fight, sheet] = await Promise.all([
     fetch("/drifter/fight.json").then((r) => r.json() as Promise<Fight>),
-    fetch("/drifter/fight.png")
+    fetch("/drifter/fight.webp")
       .then((r) => r.blob())
       .then((b) => createImageBitmap(b)),
   ]);
@@ -135,7 +146,8 @@ export async function drifter(): Promise<Blueprint> {
   context.drawImage(sheet, 0, 0);
   const { data } = context.getImageData(0, 0, sheet.width, sheet.height);
 
-  const M = new Mesh();
+  const whole = new Mesh();
+  let M = whole;
   const sections: Section[] = [];
 
   // A point in the game's room in the construct's, wherever in the game it's being drawn: the game stands things up y with its camera out along +z
@@ -147,8 +159,37 @@ export async function drifter(): Promise<Blueprint> {
     const from = M.positions.length;
     draw();
     for (let i = from; i < M.positions.length; i++) M.positions[i] *= PLACES[place].size;
-    middle = PLACES.quay.middle;
   };
+
+  // How long each moves for, when each is whole, and how long it is till they've all been round
+  const { turn, lead, tail, after } = SWAP;
+  const [first, last] = [fight.moments.run[0].c, fight.moments.run.at(-1)!.c].map((c) => c.find((card) => WHO[card[1]] === "him")!);
+  const row = (x: number, z: number) => (z - x) / TILE / 2;
+  /** How many rows of the viaduct he runs in a second. */
+  const pace = ((row(first[2], first[4]) - row(last[2], last[4])) * RATE) / (fight.moments.run.length - 1);
+  const long = ORDER.map(({ name }) => (name === "run" ? LINE.rows / pace : (fight.moments[name].length - 1) / RATE));
+  const whens = long.map((_, i) => long.slice(0, i).reduce((sum, each) => sum + each + lead + tail + 2 * turn, 0));
+  const all = whens[long.length - 1] + long[long.length - 1] + lead + tail + 2 * turn;
+  /** Seconds since one of them was whole, or till it is. */
+  const since = (moment: number, seconds: number) => ((((seconds - whens[moment] + turn) % all) + all) % all) - turn;
+  /** How much there is of the first of it, which is what the sand makes, and of the last of it, which is what goes back to sand. */
+  const opening = (moment: number, seconds: number, late: number) => {
+    const t = since(moment, seconds);
+    return t < 0 ? smooth((t + turn - late) / (turn - 0.2)) : t < lead ? 1 : 0;
+  };
+  const closing = (moment: number, seconds: number, late: number) => {
+    const t = since(moment, seconds) - lead - long[moment];
+    return t < 0 ? 0 : 1 - smooth((t - tail - late) / turn);
+  };
+  /** How much of a place is there: all of it for as long as anything's going on in it. */
+  const standing = (place: Place, seconds: number) =>
+    Math.max(
+      ...ORDER.map((moment, i) => {
+        if (moment.place !== place) return 0;
+        const t = since(i, seconds);
+        return t < 0 ? smooth((t + turn) / turn) : 1 - smooth((t - lead - long[i] - tail) / turn);
+      })
+    );
   const part = (rank: number, offset: Vec3, rest: Partial<Section> = {}) => {
     M.section = sections.length;
     sections.push({ offset, rank, ...rest });
@@ -156,14 +197,16 @@ export async function drifter(): Promise<Blueprint> {
 
   // Every colour in the fight, as it is, and what it's outlined in if it's light
   const tints: Tint[] = [];
-  const known = new Map<string, number>();
+  const known = new Map<Vec3 | undefined, Map<number, number>>();
   const tint = (rgb: Vec3, line?: Vec3) => {
-    const key = `${rgb}${line ?? ""}`;
-    if (!known.has(key)) {
+    if (!known.has(line)) known.set(line, new Map());
+    const lined = known.get(line)!;
+    const key = (rgb[0] << 16) | (rgb[1] << 8) | rgb[2];
+    if (!lined.has(key)) {
       tints.push({ face: scale(rgb, 1 / 255), line });
-      known.set(key, 13 + tints.length);
+      lined.set(key, 13 + tints.length);
     }
-    return known.get(key)!;
+    return lined.get(key)!;
   };
 
   const toward = way(VIEW).map((c) => c / U) as Vec3;
@@ -178,7 +221,9 @@ export async function drifter(): Promise<Blueprint> {
   const PAPER = 1e5;
   const HAIR = 0.03;
 
-  const at = ({ cut: [x, y, w, h] }: Drawing, i: number, j: number): Vec3 | null => {
+  const { pieces } = fight;
+  const at = ({ draw }: Drawing, i: number, j: number): Vec3 | null => {
+    const [x, y, w, h] = pieces[draw];
     if (i < 0 || j < 0 || i >= w || j >= h) return null;
     const p = ((y + j) * sheet.width + x + i) * 4;
     return data[p + 3] > 127 ? [data[p], data[p + 1], data[p + 2]] : null;
@@ -235,78 +280,85 @@ export async function drifter(): Promise<Blueprint> {
     const corner = add(scale(right, (d.left / PIXELS) * U), scale(up, (d.top / PIXELS) * U));
     return { origin: add(room(d.at), add(corner, scale(toward, nearer * U))), right: scale(right, pixel), up: scale(up, pixel), out: toward };
   };
-  /** The same, but lying on the ground: what's up the page is away along it. */
-  const lying = (d: Drawing): Easel => {
-    const pixel = (U / PIXELS) * d.scale;
-    const back = 1 / VIEW[1];
-    const corner: Vec3 = [(d.left / PIXELS) * U, (d.top / PIXELS) * U * back, 0];
-    return { origin: add(room([d.at[0], 0, d.at[2]]), corner), right: [pixel, 0, 0], up: [0, pixel * back, 0], out: [0, 0, 1] };
-  };
   const deep = ({ at: p }: { at: number[] }) => p[1] * VIEW[1] + p[2] * VIEW[2];
 
+  const flat0: Vec3 = [0, 0, 0];
+
+  // What moves is a film: shapes that are each made once, and where every one of them goes from one moment to the next
+  const shapes: (() => Mesh)[] = [];
+  const kept = new Map<string, number>();
+  const shape = (key: string, draw: () => void) => {
+    if (!kept.has(key)) {
+      kept.set(key, shapes.length);
+      shapes.push(() => {
+        const mesh = new Mesh();
+        M = mesh;
+        draw();
+        M = whole;
+        return mesh;
+      });
+    }
+    return kept.get(key)!;
+  };
+
   /** Someone or something in the fight. What the game draws over him is nearer than he is, what it draws under him isn't, and none of it's in the ground. */
-  const stand = (card: Card, him: Card, machine = false) => {
+  const stand = (card: Card, him: Card, machine: boolean) => {
     const half = DEEP[card.who] / 2;
-    const [, , w, h] = card.cut;
+    const [, , w, h] = pieces[card.draw];
     const lowest = card.at[1] - middle[1] + ((card.top - h * card.scale) / PIXELS) * VIEW[2];
     let nearer = Math.max(0, 0.02 - lowest / VIEW[1] - half);
     const gap = deep(card) + nearer - deep(him);
     const clear = half + DEEP.him / 2 + 0.03;
     if (card.order < 0) nearer += Math.min(0, -clear - gap);
     if (card.order > 0 && card.who !== "kit") nearer += Math.max(0, clear - gap);
-    carve(w, h, facing(card, nearer), (i, j) => {
-      const rgb = at(card, i, j);
-      if (!rgb) return null;
-      const molten = card.who === "it" && rgb[0] > 200 && rgb[1] > 90 && rgb[2] < 80;
-      const glows = card.who === "burst" || card.who === "sword" || (card.who === "it" && !machine && rgb[0] > 80 && rgb[0] > rgb[2] * 1.65);
-      return { paint: tint(rgb, machine && molten ? MOLTEN : glows ? (rgb[0] > rgb[2] ? HOT : COLD) : undefined), lo: -half * U, hi: half * U };
-    });
+    const { origin, right: r, up: t, out } = facing(card, nearer);
+    return {
+      shift: origin,
+      shape: shape(`${card.draw} ${card.who} ${card.scale} ${machine}`, () =>
+        carve(w, h, { origin: flat0, right: r, up: t, out }, (i, j) => {
+          const rgb = at(card, i, j);
+          if (!rgb) return null;
+          const molten = card.who === "it" && rgb[0] > 200 && rgb[1] > 90 && rgb[2] < 80;
+          const glows = card.who === "rifle" || card.who === "burst" || card.who === "sword" || (card.who === "it" && !machine && rgb[0] > 80 && rgb[0] > rgb[2] * 1.65);
+          return { paint: tint(rgb, (machine && molten) || (card.who === "burst" && rgb[0] > rgb[2] && rgb[1] > 90) ? MOLTEN : card.who === "rifle" ? CLEAR : glows ? (rgb[0] > rgb[2] ? HOT : COLD) : undefined), lo: -half * U, hi: half * U };
+        })
+      ),
+    };
   };
 
-  /** His Star Blast: the light a round shaft going away from him into the Hoarder, its rings square across it, and the cannon's pieces round its start. */
-  const blast = (d: Drawing, him: Card, on: Card) => {
-    const [, , w, h] = d.cut;
-    const { from, to, thick, cannon, rings, lean } = LIGHT;
+  /** His Star Blast: the cannon's pieces round where the light starts, the light a round shaft going away from him into the Hoarder, and its rings. */
+  const blast = (d: Flash, him: Card, on: Card) => {
+    const [, , w, h] = pieces[d.draw];
+    const { thick, cannon } = LIGHT;
     const pixel = (U / PIXELS) * d.scale;
-    const long = Math.hypot(to[0] - from[0], to[1] - from[1]);
-    const [ax, ay] = [(to[0] - from[0]) / long, (to[1] - from[1]) / long];
+    const { from, to } = d as { from: [number, number]; to: [number, number] };
+    const far = Math.hypot(to[0] - from[0], to[1] - from[1]) || 1;
+    const [ax, ay] = [(to[0] - from[0]) / far, (to[1] - from[1]) / far];
     const start = 0.75 * U;
-    const slope = ((deep(on) - deep(him)) * U + 0.4 * U - start) / (to[0] - from[0]);
-    const lit = (i: number, j: number) => {
-      const along = (i + 0.5 - from[0]) * ax + (j + 0.5 - from[1]) * ay;
-      const off = Math.abs((j + 0.5 - from[1]) * ax - (i + 0.5 - from[0]) * ay);
-      return { along, off };
-    };
-    const shape = (i: number, j: number, beam: boolean): Pixel | null => {
+    const slope = ((deep(on) - deep(him)) * U + 0.4 * U - start) / Math.max(1, to[0] - from[0]);
+    carve(w, h, facing(d, 0), (i, j) => {
       const rgb = at(d, i, j);
       if (!rgb) return null;
-      const { along, off } = lit(i, j);
-      const isBeam = along > 8 && off < thick;
-      if (isBeam !== beam) return null;
-      const middle = start + (i - from[0]) * slope;
+      const [x, y] = [i + 0.5 - from[0], j + 0.5 - from[1]];
+      const [along, off] = [x * ax + y * ay, Math.abs(y * ax - x * ay)];
+      const deepest = start + Math.max(0, x) * slope;
       const paint = tint(rgb, COLD);
-      if (isBeam) {
+      if (along > 8 && off < thick) {
         const round = Math.sqrt(thick * thick - off * off) * pixel * 0.8;
-        return { paint, lo: middle - round, hi: middle + round };
+        return { paint, lo: deepest - round, hi: deepest + round };
       }
-      const ring = rgb[2] - rgb[0] > 60 && Math.hypot(i - from[0], j - from[1]) > 9;
-      if (ring) {
-        const out = start + (rings - from[0]) * slope + (i - rings) * lean * pixel;
-        return { paint: tint(rgb, scale(rgb, 0.8 / 255)), lo: out - pixel * 1.6, hi: out + pixel * 1.6 };
-      }
-      const near = Math.hypot(i - from[0], j - from[1]) < cannon ? 0.2 : 0.05;
-      return { paint, lo: middle - near * U, hi: middle + near * U };
-    };
-    return (beam: boolean) => carve(w, h, facing({ ...d, at: him.at }, 0), (i, j) => shape(i, j, beam));
+      const near = (Math.hypot(x, y) < cannon ? 0.2 : 0.05) * U;
+      return { paint, lo: deepest - near, hi: deepest + near };
+    });
   };
 
   /** The game's pen strokes, on the same pixels as everything else: each as wide as the pen was there, and as far off as it was but over the two
    *  of them, as the game draws them. */
   const pen = (strokes: Stroke[], over: Card[]) => {
     const front = Math.max(...over.map((c) => dot(room(c.at), toward) + (DEEP[c.who] / 2 + 0.2) * U));
-    for (const { weight, style, points } of strokes) {
+    for (const [weight, style, points] of strokes) {
       const red = style > 3.5;
-      const paint = tint(red ? [235, 56, 38] : [214, 244, 255], red ? [0.72, 0.1, 0.08] : COLD);
+      const paint = tint(red ? [235, 56, 38] : [214, 244, 255], red ? LIT : COLD);
       const spots = points.map((p) => {
         const q = room([p[0], p[1], p[2]]);
         return [dot(q, right), dot(q, up), dot(q, toward), p[3]].map((c, k) => (k < 2 ? (c / U) * PIXELS : c));
@@ -337,15 +389,15 @@ export async function drifter(): Promise<Blueprint> {
   };
 
   /** Her cuts, over whoever each lot of them is on. */
-  const slashes = (d: NonNullable<Moment["cuts"]>, on: Card[]) => {
+  const slashes = (d: Flash, on: Card[]) => {
     const pixel = (U / PIXELS) * d.scale;
     const easel = facing(d, 0);
-    const spots = d.marks.map((mark) => {
+    const spots = (d.marks ?? on.map((card) => card.at)).map((mark) => {
       const off = sub(room(mark), easel.origin);
       const near = on.reduce((a, b) => (Math.abs(a.at[0] - mark[0]) < Math.abs(b.at[0] - mark[0]) ? a : b));
       return { i: dot(off, right) / pixel, j: -dot(off, up) / pixel, out: dot(sub(room(near.at), easel.origin), toward) + (DEEP.it / 2 + 0.12) * U };
     });
-    carve(d.cut[2], d.cut[3], easel, (i, j) => {
+    carve(pieces[d.draw][2], pieces[d.draw][3], easel, (i, j) => {
       const rgb = at(d, i, j);
       if (!rgb) return null;
       const { out } = spots.reduce((a, b) => (Math.hypot(a.i - i, a.j - j) < Math.hypot(b.i - i, b.j - j) ? a : b));
@@ -371,8 +423,8 @@ export async function drifter(): Promise<Blueprint> {
     const lift: Vec3 = [0, 0, 0.6];
     M.quad(add(sub(a, across), lift), add(sub(b, across), lift), add(add(b, across), lift), add(add(a, across), lift), flat);
   };
-  // Till the first of the others the quay's just been built, so it's whole, and from then on it comes and goes
-  const quayside = (seconds: number) => ({ form: seconds < SWAP.hold ? 1.02 : standing("quay", seconds) * 1.02 });
+  middle = PLACES.quay.middle;
+  const quayside = (seconds: number) => ({ form: standing("quay", seconds) * 1.02 });
   [...blocks.values()].forEach((tiles, n) => {
     part(n * 0.12, [0, 0, -160 - (n % 3) * 40], { idle: quayside });
     for (const [u, v, high] of tiles) {
@@ -398,13 +450,13 @@ export async function drifter(): Promise<Blueprint> {
 
   /** One of the game's drawings of something that's only there, as a drawing: what's darkest inked, the rest hatched as dark as it is. */
   const sketch = (d: Drawing, easel: Easel, half: number) =>
-    carve(d.cut[2], d.cut[3], easel, (i, j) => {
+    carve(pieces[d.draw][2], pieces[d.draw][3], easel, (i, j) => {
       const rgb = at(d, i, j);
       if (!rgb) return null;
       const light = brightness((rgb[0] << 16) | (rgb[1] << 8) | rgb[2]);
       return { paint: light < 0.12 ? INK : PAPER + (light >= 0.5 ? 0 : light >= 0.34 ? 1 : light >= 0.22 ? 2 : 3), lo: -half, hi: half };
     });
-  const { lamp, plants, moments } = fight;
+  const { lamp, plants, road, moments } = fight;
   part(blocks.size * 0.12 + 0.2, [0, 0, 240], { idle: quayside });
   sketch(lamp, facing(lamp, 0.25), 10);
 
@@ -453,10 +505,8 @@ export async function drifter(): Promise<Blueprint> {
       }
     }
   });
-  for (const plant of plants) {
-    part(4.2, [0, 0, 0], { late: true, idle: (seconds) => ({ form: standing("forest", seconds - 0.2) * 1.02 }) });
-    within("forest", () => sketch(plant, facing(plant, 0.25), 10));
-  }
+  part(4.2, [0, 0, 0], { late: true, idle: (seconds) => ({ form: standing("forest", seconds - 0.1) * 1.02 }) });
+  within("forest", () => plants.forEach((plant) => sketch(plant, facing(plant, 0.25), 10)));
 
   // The street: its slabs, and the tram's tracks through them, two rails on their sleepers
   ground("street", STREET, (u, v, here) => {
@@ -474,58 +524,195 @@ export async function drifter(): Promise<Blueprint> {
     for (const k of [0.25, 0.75]) M.block(add(corner(u + 1, v + k, 0), [0, 0, 3]), over(0.94), along(0.085), [0, 0, 3]);
   });
 
-  ORDER.forEach(({ name, place }, moment) => {
-    const { cards, strokes, light, cuts, pools = [] } = moments[name];
-    const [him, it] = (["him", "it"] as const).map((who) => cards.find((c) => c.who === who)!);
-    let n = 0;
-    const piece = (draw: () => void) => {
-      const after = n * SWAP.after;
-      const form = (seconds: number) => shown(moment, seconds - after) * 1.02;
-      if (moment) part(4.2, [0, 0, 0], { late: true, idle: (seconds) => ({ form: form(seconds) }) });
-      else part(4 + n * 0.25, [0, 0, 260 + n * 30], { idle: (seconds) => ({ form: seconds < SWAP.hold ? 1.02 : form(seconds) }) });
-      n++;
-      within(place, draw);
-    };
-    for (const pool of pools) {
-      piece(() => {
-        const easel = lying(pool);
-        carve(pool.cut[2], pool.cut[3], easel, (i, j) => {
-          const rgb = at(pool, i, j);
-          if (!rgb) return null;
-          // Only where there's ground for it to lie on
-          const [x, y] = add(easel.origin, add(scale(easel.right, i + 0.5), scale(easel.up, -j - 0.5)));
-          const [a, b] = [(x / U + middle[0]) / TILE, (middle[2] - y / U) / TILE];
-          if (quay(Math.floor((a + b) / 2), Math.floor((b - a) / 2)) !== 0) return null;
-          return { paint: tint(rgb, HOT), lo: 0, hi: 2.5 };
+  // The viaduct, a tile at a time, each on its own since each breaks on its own: its top, what's on it, and the two of its sides that can show
+  const local = (u: number, v: number, y = 0): Vec3 => [(u - v) * TILE * U, -(u + v) * TILE * U, y * U];
+  const top = (u: number, v: number) => {
+    const rail = LINE.rails.indexOf(u);
+    const worn = (((u * 7 + v * 13) % 4) + 4) % 4;
+    return shape(`tile ${rail < 0 ? worn : `rail ${rail}`}`, () => {
+      M.quad(local(0, 1), local(1, 1), local(1, 0), local(0, 0), flat);
+      if (rail >= 0) {
+        const along = (n: number) => scale(local(0, 1), n);
+        const over = (n: number) => scale(local(1, 0), n);
+        M.ink = true;
+        M.block(add(local(rail ? 0.8 : 0.2, 0.5), [0, 0, 9]), over(0.035), along(0.5), [0, 0, 4]);
+        M.ink = false;
+        for (const k of [0.25, 0.75]) M.block(add(local(rail ? 0.47 : 0.53, k), [0, 0, 3]), over(0.47), along(0.085), [0, 0, 3]);
+        return;
+      }
+      M.ink = true;
+      const ends = (k: number) => [chance(worn, k, 1) * 0.16, 1 - chance(worn, k, 2) * 0.16];
+      joint(local(1, ends(1)[0]), local(1, ends(1)[1]), 5.5);
+      joint(local(ends(2)[0], 1), local(ends(2)[1], 1), 5.5);
+      M.ink = false;
+    });
+  };
+  const side = (across: boolean) =>
+    shape(`side ${across}`, () => {
+      const s = Math.SQRT1_2;
+      if (across) M.quad(local(1, 1, CUT), local(1, 0, CUT), local(1, 0), local(1, 1), [s, -s, 0]);
+      else M.quad(local(0, 1, CUT), local(1, 1, CUT), local(1, 1), local(0, 1), [-s, -s, 0]);
+    });
+  /** The cracks across a tile, which meet the next tile's, hot down their middles. */
+  const cracks = (u: number, v: number) => {
+    const [a, b] = [((u % 4) + 4) % 4, ((v % 4) + 4) % 4];
+    return shape(`crack ${a} ${b}`, () => {
+      const cross = (i: number, j: number, k: number) => 0.2 + chance((i + 4) % 4, (j + 4) % 4, k) * 0.6;
+      const heart: [number, number] = [0.3 + chance(a, b, 11) * 0.4, 0.3 + chance(a, b, 12) * 0.4];
+      const ways: [number, number][] = [[0, cross(a, b, 21)], [1, cross(a + 1, b, 21)], [cross(a, b, 22), 0], [cross(a, b + 1, 22), 1]];
+      for (const [wide, high, paint] of [[11, 0.8, tint([212, 24, 38], EMBER)], [4, 1.5, tint([255, 138, 110], CORE)]]) {
+        M.paint = paint;
+        ways.forEach(([x, y], k) => {
+          const bend: [number, number] = [(x + heart[0]) / 2 + (chance(a, b, k + 31) - 0.5) * 0.22, (y + heart[1]) / 2 + (chance(a, b, k + 41) - 0.5) * 0.22];
+          const lift: Vec3 = [0, 0, high];
+          joint(add(local(x, y), lift), add(local(...bend), lift), wide);
+          joint(add(local(...bend), lift), add(local(...heart), lift), wide);
         });
+      }
+      M.paint = 0;
+    });
+  };
+  /** Where a tile of it is so many seconds into the break, in metres up, how hot, and how much of it's left. */
+  const torn = (u: number, v: number, elapsed: number) => {
+    const crack = Math.sin(43 * Math.floor(u / 2) - 11 * Math.floor(v / 2));
+    const over = (u - LINE.across[0] + 0.5) / 9;
+    const t = elapsed - (LINE.origin[1] - v + Math.abs(u - LINE.origin[0]) * 0.16 + 0.08 * crack) / LINE.speed;
+    const tilt = 12 + Math.round(25 * over + crack * 5);
+    const fall = -LINE.depth + Math.round((over - 0.5) * 48 + 5 * crack);
+    const age = t - LINE.breaks;
+    if (t < LINE.glow) return { high: 0, heat: 0, left: 1 };
+    if (age < 0) return { high: smooth((age + 0.51) / 0.51) * tilt * 0.58 * PX, heat: smooth((t - 0.72) * 1.95) * 0.88, left: 1 };
+    const high = tilt * (0.58 + 0.42 * smooth(age / 0.22)) + (fall - tilt) * smooth((age - 0.2) / 0.84);
+    return { high: high * PX, heat: 0.84 * (1 - smooth(age / 0.58)), left: 1 - smooth((age - 0.42) / 0.45) };
+  };
+  const start = row(first[2], first[4]);
+  // So that whole rows of it are there when it starts and when it stops
+  const ahead = start - Math.round(start - LINE.ahead);
+  /** The viaduct with him where he is on it by then. It goes by under him, so the middle of the page keeps up with him. */
+  const viaduct = (t: number): Stamp[] => {
+    const now = start - pace * t;
+    const { size } = PLACES.road;
+    const stamps: Stamp[] = [];
+    const [from, to] = [now - ahead, Math.ceil(now + LINE.behind)];
+    const tiles = new Map<string, ReturnType<typeof torn>>();
+    for (let v = Math.floor(from); v < to; v++) {
+      for (let u = LINE.across[0]; u <= LINE.across[1]; u++) {
+        const tile = torn(u, v, LINE.since + t);
+        tiles.set(`${u},${v}`, { ...tile, left: Math.min(tile.left, smooth(v - from + 1.001)) });
+      }
+    }
+    for (const [key, { high, heat, left }] of tiles) {
+      if (left <= 0) continue;
+      const [u, v] = key.split(",").map(Number);
+      const put = (index: number, as: number, form = left * 1.02) => stamps.push({ shape: index, shift: scale(corner(u, v, high), size), size, form, as });
+      put(top(u, v), 11);
+      const open = (next?: ReturnType<typeof torn>) => !next || next.left < 1 || next.high < high - 0.01;
+      if (open(tiles.get(`${u},${v + 1}`))) put(side(false), 11);
+      if (open(tiles.get(`${u + 1},${v}`))) put(side(true), 11);
+      if (heat > 0.05) put(cracks(u, v), 12, Math.min(left, heat * 1.3) * 1.02);
+    }
+    for (const thing of [...road, { ...lamp, tile: [-7.2, 49.4] as [number, number] }]) {
+      const [u, v] = thing.tile;
+      const under = tiles.get(`${Math.floor(u)},${Math.floor(v)}`);
+      if (!under || under.left <= 0) continue;
+      const easel = facing({ ...thing, at: [(u - v) * TILE, under.high, (u + v) * TILE] }, 0.25);
+      const index = shape(`thing ${thing.draw}`, () => sketch({ ...thing, at: flat0 }, { ...easel, origin: flat0 }, 10));
+      stamps.push({ shape: index, shift: scale(easel.origin, size), size, form: under.left * 1.02, as: 13 });
+    }
+    return stamps;
+  };
+
+  /** Everything that moves in one of them, so many seconds in. */
+  const film = (moment: number, t: number): Stamp[] => {
+    const { name, place } = ORDER[moment];
+    const frames = moments[name];
+    const n = Math.min(frames.length - 1, Math.floor(t * RATE + 1e-6));
+    const { size } = PLACES[place];
+    middle = PLACES[place].middle;
+    if (name === "run") {
+      const now = start - pace * t + 1;
+      const u = (LINE.across[0] + LINE.across[1] + 1) / 2;
+      middle = [(u - now) * TILE, 0, (u + now) * TILE];
+    }
+    const open = ([draw, who, x, y, z, left, high, big, order]: number[]): Card => ({ draw, who: WHO[who], at: [x, y, z], left, top: high, scale: big, order });
+    const cards = frames[n].c.map(open);
+    // Twenty times a second is enough for drawings but not for where people are, so they keep moving in between, unless they've gone somewhere else entirely
+    const part = Math.min(1, Math.max(0, t * RATE - n));
+    for (const card of cards) {
+      if (card.who !== "him" && card.who !== "her" && card.who !== "kit") continue;
+      const next = frames[Math.min(n + 1, frames.length - 1)].c.map(open).find((c) => c.who === card.who);
+      if (next && Math.hypot(...sub(next.at, card.at)) < 0.8) card.at = add(card.at, scale(sub(next.at, card.at), part));
+    }
+    const him = cards.find((c) => c.who === "him")!;
+    const its = cards.filter((c) => c.who === "it");
+    const stamps: Stamp[] = name === "run" ? viaduct(t) : [];
+    cards.forEach((card) => {
+      const { shape: index, shift } = stand(card, him, place === "forest");
+      stamps.push({ shape: index, shift: scale(shift, size), size, form: 1.02, as: card.who === "it" ? 3 + its.indexOf(card) : { him: 0, her: 1, kit: 2, sword: 7, burst: 8, rifle: 14 }[card.who] });
+    });
+    // What's drawn right across all of it is only ever there for the one frame
+    const across = (key: string, as: number, draw: () => void) => {
+      const here = middle;
+      const index = shape(`${name} ${n} ${key}`, () => {
+        middle = here;
+        draw();
+      });
+      stamps.push({ shape: index, shift: flat0, size, form: 1.02, as });
+    };
+    const { s: strokes, f: flash } = frames[n];
+    if (strokes) across("pen", 9, () => pen(strokes, [him, ...its]));
+    if (flash?.from) across("light", 10, () => blast(flash, him, its[0] ?? him));
+    else if (flash) across("cuts", 10, () => slashes(flash, its));
+    return stamps;
+  };
+
+  /** One of its shapes, as part of what's there already. */
+  const press = ({ shape: index, shift, size }: Stamp) => {
+    const { positions, normals, marks } = shapes[index]();
+    for (let i = 0; i < positions.length; i++) {
+      whole.positions.push(positions[i] * size + shift[i % 3]);
+      whole.normals.push(normals[i]);
+    }
+    for (const mark of marks) {
+      whole.marks.push(mark);
+      whole.sections.push(whole.section);
+    }
+  };
+  // The first and the last of each are parts, for the sand to make and to take: him, whoever's with him, what they throw, and the ground if it moves
+  const kinds = [[11, 13], [12], [0, 1, 2, 14], [3, 4, 5, 6], [7, 8, 9, 10]];
+  ORDER.forEach((_, moment) => {
+    for (const end of [false, true]) {
+      const stamps = film(moment, end ? long[moment] : 0);
+      kinds.forEach((kind, n) => {
+        const these = stamps.filter((stamp) => kind.includes(stamp.as) && stamp.form > 0.6);
+        if (!these.length) return;
+        const form = (seconds: number) => (end ? closing : opening)(moment, seconds, n * after) * 1.02;
+        if (moment || end) part(4.2, [0, 0, 0], { late: true, idle: (seconds) => ({ form: form(seconds) }) });
+        else part(4 + n * 0.25, [0, 0, 260 + n * 30], { idle: (seconds) => ({ form: form(seconds) }) });
+        these.forEach(press);
       });
     }
-    // The people and the bursts one by one, the swords together, those behind him and those in front
-    for (const card of cards) if (card.who !== "sword") piece(() => stand(card, him, place === "forest"));
-    for (const over of [false, true]) {
-      const swords = cards.filter((c) => c.who === "sword" && c.order > 0 === over);
-      if (swords.length) piece(() => swords.forEach((card) => stand(card, him)));
-    }
-    if (strokes.length) piece(() => pen(strokes, [him, it]));
-    if (cuts) {
-      piece(() =>
-        slashes(
-          cuts,
-          cards.filter((c) => c.who === "it")
-        )
-      );
-    }
-    if (light) {
-      const draw = blast(light, him, it);
-      piece(() => draw(false));
-      piece(() => draw(true));
-    }
+  });
+  // Every shape there'll be, in the order they're needed
+  long.forEach((each, moment) => {
+    for (let t = 0; t <= each; t += 1 / RATE) film(moment, t);
   });
 
   return {
-    mesh: M,
+    mesh: whole,
     sections,
     tints,
+    film: {
+      shapes: shapes.length,
+      shape: (index) => shapes[index](),
+      at: (seconds) => {
+        const moment = ORDER.findIndex((_, i) => {
+          const t = since(i, seconds) - lead;
+          return t >= 0 && t < long[i];
+        });
+        return moment < 0 ? [] : film(moment, since(moment, seconds) - lead);
+      },
+    },
     camera: { yaw: 0.22, pitch: PITCH },
     pace: { spread: 0.7, form: 1.1, start: 2, stagger: 0.6, move: 0.5 },
     light: SUN,

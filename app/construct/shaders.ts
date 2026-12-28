@@ -53,12 +53,27 @@ layout(location = 3) in float aMark;
 uniform mat4 uVP;
 uniform vec3 uOff[${MAX_SECTIONS}];
 uniform vec4 uTurn[${MAX_SECTIONS}];
+uniform float uForm[${MAX_SECTIONS}];
+uniform vec4 uStamp;
+uniform vec2 uStamped;
 out vec3 vL;
 out vec3 vN;
 out vec3 vW;
 out float vMark;
 flat out int vS;
+flat out float vForm;
 void main() {
+  vMark = aMark;
+  // One of a film's shapes goes where it's told, rather than with a part
+  if (uStamp.w > 0.0) {
+    vL = aPos * uStamp.w + uStamp.xyz;
+    vW = vL;
+    vN = aNrm;
+    vS = int(uStamped.x + 0.5);
+    vForm = uStamped.y;
+    gl_Position = uVP * vec4(vL, 1.0);
+    return;
+  }
   int s = int(aSec + 0.5);
   vec3 p = aPos;
   vec3 n = aNrm;
@@ -82,7 +97,7 @@ void main() {
   vW = p;
   vN = n;
   vS = s;
-  vMark = aMark;
+  vForm = uForm[s];
   gl_Position = uVP * vec4(p, 1.0);
 }`;
 
@@ -93,7 +108,7 @@ in vec3 vN;
 in vec3 vW;
 in float vMark;
 flat in int vS;
-uniform float uForm[${MAX_SECTIONS}];
+flat in float vForm;
 uniform vec3 uCuts[${MAX_CUTS}];
 uniform int uCutCount;
 uniform vec3 uEye;
@@ -101,11 +116,11 @@ layout(location = 0) out vec4 o0;
 layout(location = 1) out vec4 o1;
 ${NOISE}
 void main() {
-  float g = uForm[vS] < 1.0 ? grow(vL) : 0.0;
-  if (g > uForm[vS]) discard;
+  float g = vForm < 1.0 ? grow(vL) : 0.0;
+  if (g > vForm) discard;
   int mark = int(vMark + 0.5);
-  // Ink soaks in just behind the surface, and insides only go black once a part is whole
-  bool soaked = uForm[vS] >= g * 0.7 + 0.3;
+  // Ink soaks in just behind the surface, except on a film, which has it from the start, and insides only go black once a part is whole
+  bool soaked = vS >= ${MAX_SECTIONS} || vForm >= g * 0.7 + 0.3;
   float ink = (mark & 1) != 0 && soaked ? 1.0 : 0.0;
   if ((mark & 2) != 0) {
     for (int i = 0; i < uCutCount; i++) {
@@ -115,7 +130,7 @@ void main() {
   vec3 n = normalize(vN);
   bool back = dot(n, normalize(uEye - vW)) < 0.0;
   if (back) n = -n;
-  if (back && (mark & 4) == 0 && uForm[vS] >= 1.0) ink = 1.0;
+  if (back && (mark & 4) == 0 && vForm >= 1.0) ink = 1.0;
   o0 = vec4(n * 0.5 + 0.5, float(vS + 1) / 255.0);
   o1 = vec4(vL, (mark >> 3) > 0 && soaked ? float(mark >> 3) + 1.0 : ink);
 }`;
