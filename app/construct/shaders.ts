@@ -19,6 +19,9 @@ export const FAR = 40000;
 /** How many colours every construct has to hand. A blueprint's own are counted on from these. */
 export const PALETTE = 13;
 
+/** How much finer a film's shapes break up than parts do, since they're that much smaller. */
+const FINER = "2.4";
+
 const PAPER = "0.957, 0.953, 0.937";
 const INK = "0.078, 0.078, 0.078";
 
@@ -55,20 +58,24 @@ uniform vec3 uOff[${MAX_SECTIONS}];
 uniform vec4 uTurn[${MAX_SECTIONS}];
 uniform float uForm[${MAX_SECTIONS}];
 uniform vec4 uStamp;
+uniform mat3 uPose;
 uniform vec2 uStamped;
 out vec3 vL;
 out vec3 vN;
 out vec3 vW;
 out float vMark;
+out vec3 vG;
 flat out int vS;
 flat out float vForm;
 void main() {
   vMark = aMark;
+  vG = aPos;
   // One of a film's shapes goes where it's told, rather than with a part
   if (uStamp.w > 0.0) {
-    vL = aPos * uStamp.w + uStamp.xyz;
+    vL = uPose * aPos * uStamp.w + uStamp.xyz;
     vW = vL;
-    vN = aNrm;
+    vG = aPos * uStamp.w * ${FINER};
+    vN = transpose(inverse(uPose)) * aNrm;
     vS = int(uStamped.x + 0.5);
     vForm = uStamped.y;
     gl_Position = uVP * vec4(vL, 1.0);
@@ -107,6 +114,7 @@ in vec3 vL;
 in vec3 vN;
 in vec3 vW;
 in float vMark;
+in vec3 vG;
 flat in int vS;
 flat in float vForm;
 uniform vec3 uCuts[${MAX_CUTS}];
@@ -116,7 +124,7 @@ layout(location = 0) out vec4 o0;
 layout(location = 1) out vec4 o1;
 ${NOISE}
 void main() {
-  float g = vForm < 1.0 ? grow(vL) : 0.0;
+  float g = vForm < 1.0 ? grow(vG) : 0.0;
   if (g > vForm) discard;
   int mark = int(vMark + 0.5);
   // Ink soaks in just behind the surface, except on a film, which has it from the start, and insides only go black once a part is whole
@@ -313,6 +321,44 @@ void main() {
   c += uOff[s];
   gl_Position = uVP * vec4(c, 1.0);
   gl_PointSize = uSize * (0.75 + aSeed.y * 0.6) * smoothstep(0.001, 0.03, f);
+}`;
+
+// The same for one of a film's shapes, which takes its grains along wherever it goes and leaves the loose ones behind
+export const LOOSE_VS = /* glsl */ `#version 300 es
+precision highp float;
+layout(location = 0) in vec4 aT;
+layout(location = 1) in vec3 aSeed;
+uniform mat4 uVP;
+uniform vec4 uStamp;
+uniform mat3 uPose;
+uniform vec3 uCore;
+uniform vec3 uDrift;
+uniform float uForm;
+uniform float uTime;
+uniform float uSize;
+${NOISE}
+void main() {
+  gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  gl_PointSize = 0.0;
+  if (aSeed.x > smoothstep(0.0, 0.14, uForm) * 1.02) return;
+  vec3 b = aT.xyz;
+  float g = grow(b * ${FINER});
+  if (uForm > g + 0.015) return;
+  float w = 0.4 + aSeed.y * 0.4;
+  float q = 1.0 - clamp((uForm + 0.08 - g + w) / w, 0.0, 1.0);
+  q *= q;
+  // Round their middle the way they're facing, further out the looser they are
+  vec2 r = b.xz - uCore.xz;
+  float ang = atan(r.y, r.x) + q * (2.2 + aSeed.x * 1.4) + uTime * q;
+  float rad = length(r) * (1.0 + q * (0.2 + aSeed.x * 0.5)) + q * 12.0;
+  vec3 c = vec3(uCore.x + cos(ang) * rad, b.y, uCore.z + sin(ang) * rad);
+  float t = uTime * 0.9;
+  vec3 flow = vec3(vnoise(b * 0.02 + vec3(t, 0, 0)), vnoise(b * 0.02 + vec3(9.0, t, 0)), vnoise(b * 0.02 + vec3(0, 17.0, t))) - 0.5;
+  vec3 fine = vec3(vnoise(b * 0.09 + t * 2.0), vnoise(b * 0.09 + 31.0 + t * 2.0), vnoise(b * 0.09 + 57.0 + t * 2.0)) - 0.5;
+  c += (flow * 130.0 + fine * 40.0) * q;
+  c = uPose * c * uStamp.w + uStamp.xyz + uDrift * q * (0.4 + aSeed.z);
+  gl_Position = uVP * vec4(c, 1.0);
+  gl_PointSize = uSize * (0.75 + aSeed.y * 0.6);
 }`;
 
 export const SAND_FS = /* glsl */ `#version 300 es

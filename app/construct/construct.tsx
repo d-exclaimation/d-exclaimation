@@ -14,14 +14,14 @@ import { mountConstruct, type Blueprint } from "./engine";
 import { capture } from "./capture";
 import { boxed } from "./boxed";
 import { commander } from "./commander";
+import { crew } from "./crew";
 import { drifter } from "./drifter";
 import { exploded } from "./exploded";
-import { jet } from "./jet";
 import { mirage } from "./mirage";
 import { repair } from "./repair";
 import { shelf } from "./shelf";
 
-const blueprints = { jet, repair, capture, drifter, commander, boxed, bodyshop, exploded, mirage, shelf, arcade };
+const blueprints = { jet: crew, repair, capture, drifter, commander, boxed, bodyshop, exploded, mirage, shelf, arcade };
 
 export type Name = keyof typeof blueprints;
 

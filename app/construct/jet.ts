@@ -53,6 +53,24 @@ function shell(M: Mesh, profile: [number, number][], a0: number, a1: number) {
   M.thin = false;
 }
 
+const PETALS = 14;
+/** The rank of the nozzle's first petal. The rest come in just after it, a hundredth apart. */
+export const NOZZLE = 2.3;
+/** One petal of the nozzle, at an angle round it. */
+export function petal(M: Mesh, a: number) {
+  const side = TAU / PETALS / 2 + 0.012;
+  M.thin = true;
+  M.skin(
+    [[562, 132, 1], [596, 122, 1], [628, 113, 1], [652, 106, 1], [664, 103, 0.62], [678, 101, 0.06]].map(([x, r, narrow]) =>
+      Array.from({ length: 7 }, (_, s) => {
+        const [y, z] = onRing(r, a - side * narrow + (s / 6) * side * 2 * narrow);
+        return [x, y, z] as Vec3;
+      })
+    )
+  );
+  M.thin = false;
+}
+
 export function jet(): Blueprint {
   const M = new Mesh();
   const sections: Section[] = [];
@@ -118,20 +136,9 @@ export function jet(): Blueprint {
   }
 
   // Short serrated nozzle
-  const PETALS = 14;
   for (let p = 0; p < PETALS; p++) {
-    const a = (p / PETALS) * TAU;
-    part(2.3 + p * 0.01, [640, 0, 0]);
-    const side = TAU / PETALS / 2 + 0.012;
-    M.thin = true;
-    M.skin(
-      [[562, 132, 1], [596, 122, 1], [628, 113, 1], [652, 106, 1], [664, 103, 0.62], [678, 101, 0.06]].map(([x, r, narrow]) =>
-        Array.from({ length: 7 }, (_, s) => {
-          const [y, z] = onRing(r, a - side * narrow + (s / 6) * side * 2 * narrow);
-          return [x, y, z] as Vec3;
-        })
-      )
-    );
+    part(NOZZLE + p * 0.01, [640, 0, 0]);
+    petal(M, (p / PETALS) * TAU);
   }
 
   // Fan case, open on the camera side

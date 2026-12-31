@@ -19,6 +19,7 @@ import {
   NEAR,
   QUAD_VS,
   SAND_FS,
+  LOOSE_VS,
   SAND_VS,
 } from "./shaders";
 
@@ -46,8 +47,10 @@ export type Section = {
 /** A colour a construct brings with it, and what it's outlined in, for things made of light that ink would only put out. */
 export type Tint = { face: Vec3; line?: Vec3 };
 
-/** One drawing of one of a film's shapes: where it goes, how big, how much of it is there, and which thing it is, so it's outlined against the others. */
-export type Stamp = { shape: number; shift: Vec3; size: number; form: number; as: number };
+/** One drawing of one of a film's shapes: where it goes, how big, how much of it is there, and which thing it is, so it's outlined against the others.
+ *  `pose` turns and squashes it on the way, as where its own x, y and z end up. While it's only partly there,
+ *  what's missing of it can be grains, `loose` round its own middle and drifting some way off, if it's one of the shapes that has any. */
+export type Stamp = { shape: number; shift: Vec3; size: number; form: number; as: number; pose?: number[]; loose?: { core: Vec3; drift: Vec3 } };
 
 export type Blueprint = {
   mesh: Mesh;
@@ -55,8 +58,8 @@ export type Blueprint = {
   /** Colours of its own, painted by counting on past the ones every construct has. */
   tints?: Tint[];
   /** Things that change too fast to be parts, each drawn wherever `at` says once the construct is whole. `shape` builds one the first time it's wanted,
-   *  within 1365 units of its own middle, and they're got ready in order while nothing's waiting on them. */
-  film?: { shapes: number; shape: (index: number) => Mesh; at: (seconds: number) => Stamp[] };
+   *  within 1365 units of its own middle, and they're got ready in order while nothing's waiting on them. `grains` is how much sand one can turn into. */
+  film?: { shapes: number; shape: (index: number) => Mesh; at: (seconds: number) => Stamp[]; grains?: (index: number) => number };
   /** Circles cut from marked surfaces, as [x, z, radius]. */
   cuts?: Vec3[];
   /** Nozzles that fire sand along `blast` when finished. */
@@ -88,8 +91,9 @@ export type Blueprint = {
   flash?: (seconds: number) => number;
   /** Told which of its things the page has picked, -1 for none. */
   pick?: (index: number) => void;
-  /** Anything that moves out once the construct is whole and still has to fit on screen. */
+  /** Anything that moves out once the construct is whole and still has to fit on screen, and how many seconds after that it starts to. */
   extent?: Vec3[];
+  extends?: number;
   /** How far sand wanders, relative to the size of the construct. */
   flow: number;
 };
@@ -113,6 +117,8 @@ type Shot = { focus: Vec3; distance: number };
 const FINE = 24;
 /** Milliseconds of each frame that go on getting the rest of a film ready. */
 const SPARE = 3;
+/** Neither turned nor squashed. */
+const UPRIGHT = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 
 /** Seconds between planned camera positions. */
 const BEAT = 1 / 20;
@@ -310,8 +316,24 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: HTMLElement, bl
   const emptyVao = gl.createVertexArray();
   gl.bindVertexArray(null);
 
+  /** Grains of a film's shape, laid out like everything else's. */
+  const sandOf = (positions: ArrayLike<number>, count: number) => {
+    const at = Float32Array.from(positions);
+    const [low, high] = [new Float32Array(MAX_SECTIONS * 3).fill(-1e4), new Float32Array(MAX_SECTIONS * 3).fill(1e4)];
+    const { target, seeds } = scatter(at, new Float32Array(at.length / 3), count, low, high);
+    const vao = gl.createVertexArray()!;
+    gl.bindVertexArray(vao);
+    ([[0, 4, target], [1, 3, seeds]] as const).forEach(([where, size, data]) => {
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer(data));
+      gl.enableVertexAttribArray(where);
+      gl.vertexAttribPointer(where, size, gl.FLOAT, false, 0, 0);
+    });
+    gl.bindVertexArray(null);
+    return vao;
+  };
+
   // A film's shapes, four corners to a quad and every one of them joined up the same way
-  type Shape = { vao: WebGLVertexArrayObject; count: number };
+  type Shape = { vao: WebGLVertexArrayObject; count: number; sand?: { vao: WebGLVertexArrayObject; count: number } };
   const shapes: Shape[] = [];
   const joins = film ? gl.createBuffer()! : null;
   if (joins) buffers.push(joins);
@@ -348,7 +370,8 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: HTMLElement, bl
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, order, gl.STATIC_DRAW);
     }
     gl.bindVertexArray(null);
-    return (shapes[index] = { vao, count: quads * 6 });
+    const loose = film!.grains?.(index) ?? 0;
+    return (shapes[index] = { vao, count: quads * 6, sand: loose ? { vao: sandOf(positions, loose), count: loose } : undefined });
   };
 
   // Its own colours in one row, and what each is outlined in under it. A film can bring more as it goes
@@ -374,6 +397,7 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: HTMLElement, bl
   const meshProgram = compile(gl, MESH_VS, MESH_FS);
   const inkProgram = compile(gl, QUAD_VS, INK_FS);
   const sandProgram = compile(gl, SAND_VS, SAND_FS);
+  const looseProgram = film?.grains ? compile(gl, LOOSE_VS, SAND_FS) : null;
   const jetProgram = compile(gl, JET_VS, SAND_FS);
   const flameProgram = compile(gl, QUAD_VS, FLAME_FS);
 
@@ -387,6 +411,7 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: HTMLElement, bl
     })
   );
   const locked = Math.max(...[...times.values()].map((t) => t.moveEnd));
+  const extended = blueprint.extends ?? 0;
   const undo = locked + 3.4;
   ordered.forEach((s, i) => {
     times.get(s)!.undoAt = undo + ((ordered.length - i) / ordered.length) * 0.5;
@@ -425,7 +450,7 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: HTMLElement, bl
         ]);
       }
     });
-    if (t >= locked) points.push(...(blueprint.extent ?? []));
+    if (t >= locked + extended) points.push(...(blueprint.extent ?? []));
     if (flame && t >= locked) {
       for (const [r, x] of [[flame.radius, flame.x], [flame.radius, flame.x + flame.length * 0.4], [flame.radius * 0.3, flame.x + flame.length]]) {
         for (const [y, z] of [[r, r], [r, -r], [-r, r], [-r, -r]]) points.push([x, y, z]);
@@ -480,7 +505,7 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: HTMLElement, bl
       }
       return out;
     };
-    const raw = Array.from({ length: Math.ceil((locked + 1.6) / BEAT) + 1 }, (_, i) => frameAt(i * BEAT));
+    const raw = Array.from({ length: Math.ceil((locked + extended + 1.6) / BEAT) + 1 }, (_, i) => frameAt(i * BEAT));
     const axes = [0, 1, 2].map((c) => soften(raw.map((s) => s.focus[c])));
     const focuses = raw.map((_, i): Vec3 => [axes[0][i], axes[1][i], axes[2][i]]);
     const room = focuses.map((focus, i) => roomFor(i * BEAT, focus));
@@ -631,9 +656,11 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: HTMLElement, bl
     gl.uniform4f(meshProgram.u.uStamp, 0, 0, 0, 0);
     gl.bindVertexArray(meshVao);
     runs.forEach(({ id, from, count }) => forms[id] > 0 && gl.drawArrays(gl.TRIANGLES, from, count));
-    if (film && turning > 0 && t > locked) {
-      for (const { shape, shift, size, form, as } of film.at(t - locked)) {
+    const stamps = film && turning > 0 && t > locked ? film.at(t - locked) : [];
+    if (stamps.length) {
+      for (const { shape, shift, size, form, as, pose = UPRIGHT } of stamps) {
         const { vao, count } = ready(shape);
+        gl.uniformMatrix3fv(meshProgram.u.uPose, false, pose);
         gl.uniform4f(meshProgram.u.uStamp, ...shift, size / FINE);
         gl.uniform2f(meshProgram.u.uStamped, MAX_SECTIONS + as, form);
         gl.bindVertexArray(vao);
@@ -712,6 +739,25 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: HTMLElement, bl
     gl.uniform3fv(sandProgram.u.uMid, mid);
     gl.bindVertexArray(sandVao);
     gl.drawArrays(gl.POINTS, 0, grains);
+
+    const loose = looseProgram ? stamps.filter((s) => s.loose && s.form < 1) : [];
+    if (looseProgram && loose.length) {
+      gl.useProgram(looseProgram.id);
+      gl.uniformMatrix4fv(looseProgram.u.uVP, false, viewProjection);
+      gl.uniform1f(looseProgram.u.uTime, t);
+      gl.uniform1f(looseProgram.u.uSize, 1.5 * ratio);
+      for (const { shape, shift, size, form, pose = UPRIGHT, loose: off } of loose) {
+        const { sand } = ready(shape);
+        if (!sand) continue;
+        gl.uniform4f(looseProgram.u.uStamp, ...shift, size);
+        gl.uniformMatrix3fv(looseProgram.u.uPose, false, pose);
+        gl.uniform3fv(looseProgram.u.uCore, off!.core);
+        gl.uniform3fv(looseProgram.u.uDrift, off!.drift);
+        gl.uniform1f(looseProgram.u.uForm, form);
+        gl.bindVertexArray(sand.vao);
+        gl.drawArrays(gl.POINTS, 0, sand.count);
+      }
+    }
 
     if (jets) {
       const power = clamp((t - locked - 0.3) / 0.4) * (1 - clamp((t - undo + 0.9) / 0.6));
