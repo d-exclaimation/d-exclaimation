@@ -68,7 +68,9 @@ The object is the character. [The talker.dev icon](https://www.talker.dev/favico
 
 Use the still SVG for tabs. For [the animated one](https://www.talker.dev/talker-animated.svg), centre the same drawing in an 80 × 80 frame. Squash it over 100 ms and hold. When you let go, the jet fires, the cards fan out or the water sloshes. Let it bounce back to the starting pose.
 
-Use an `<img>` to loop it. Put the SVG inline in a button to press it. Keep it still when someone prefers reduced motion.
+Put the SVG inline in a button to press it. Use an `<img>` to loop it. Keep the Made of Jelly licence in the file if you reuse the bounce.
+
+For reduced motion, let the page choose the still SVG with `<picture>` and `<source media="(prefers-reduced-motion: reduce)" srcset="/favicon.svg">`. Centre the 64 px still in the same 80 px space so the drawing stays the same size.
 
 ## Interface
 
