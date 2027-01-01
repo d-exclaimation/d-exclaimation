@@ -272,7 +272,7 @@ void main() {
 }`;
 
 /** How wide a card is for how tall, and the seconds it takes: to go as far from where it was picked as it's tall, for stragglers, and for a grain to get across. */
-export const CARD = { shape: 5 / 6, pour: 0.75, spill: 0.22, flight: 0.8 };
+export const CARD = { shape: 5 / 6, pour: 0.75, spill: 0.22, flight: 0.8, quick: 2 };
 const [CARD_SHAPE, POUR, SPILL, FLIGHT] = [CARD.shape, CARD.pour, CARD.spill, CARD.flight].map((n) => n.toFixed(3));
 
 // Sand: every grain belongs to a point on a part, and arrives there at the moment that point materialises.

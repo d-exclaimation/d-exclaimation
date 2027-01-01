@@ -78,7 +78,7 @@ function back(M: Mesh, f: Frame, thick = 1.4) {
 
 export async function commander(): Promise<Blueprint> {
   const scene: Scene = await fetch("/magic/table.json").then((r) => r.json());
-  const M = new Mesh();
+  const M = new Mesh("triangles");
   const sections: Section[] = [];
   const part = (rank: number, offset: Vec3, rest: Partial<Section> = {}) => {
     M.section = sections.length;
@@ -138,7 +138,7 @@ export async function commander(): Promise<Blueprint> {
       M.paint = FELT;
       model(M, beret, room, room);
     }
-    const heart = eyes.flat().reduce((sum, v, k) => ((sum[k % 3] += v / (eyes.flat().length / 3)), sum), [0, 0, 0] as Vec3);
+    const heart = eyes.flat().reduce((sum, v, k, points) => ((sum[k % 3] += v / (points.length / 3)), sum), [0, 0, 0] as Vec3);
     const inside = room([heart[0] + (seat - 2) * 0.9, heart[1], heart[2] - (seat === 2 ? 0.9 : 0)]);
     const level = room(heart);
     part(rank + 0.2, from, { idle: (seconds) => ({ ...idle(seconds), squash: blink(seconds, seat) }), pivot: [level[1], level[2]] });

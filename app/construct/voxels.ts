@@ -56,7 +56,7 @@ export function addVoxels(
   units: number,
   ink: (hex: number) => boolean
 ): Vec3 {
-  const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+  const bytes = atob(data);
   const c = Math.cos(yaw);
   const s = Math.sin(yaw);
   // Turned in the game's world, then its y up and z towards the viewer become a construct's z up and -y
@@ -65,18 +65,44 @@ export function addVoxels(
     const [x, y, z] = turn([(p[0] - anchor[0]) * size, (p[1] - anchor[1]) * size, (p[2] - anchor[2]) * size]);
     return [(x + at[0]) * units, (y - at[1]) * units, z * units];
   };
+  // Adjacent faces in the same ink can be one rectangle. Leave a gap between
+  // the byte-sized coordinates so a step past an edge can't wrap to the next row.
+  const stride = [1, 512, 512 * 512];
+  const black = 512 ** 3;
+  const sides = FACES.map(() => new Set<number>());
   let middle: Vec3 = [0, 0, 0];
   for (let i = 0; i < bytes.length; i += 5) {
-    const voxel: Vec3 = [bytes[i] - 128, bytes[i + 1] - 128, bytes[i + 2] - 128];
-    const mask = bytes[i + 4];
-    M.ink = ink(palette[bytes[i + 3]]);
-    FACES.forEach(({ normal, corners }, face) => {
-      if (!(mask & (1 << face))) return;
-      const [a, b, d, e] = corners.map((corner) => put(add(voxel, corner)));
-      M.quad(a, b, d, e, turn(normal));
-    });
-    middle = add(middle, put(voxel));
+    const x = bytes.charCodeAt(i), y = bytes.charCodeAt(i + 1), z = bytes.charCodeAt(i + 2);
+    const cell = x + y * stride[1] + z * stride[2] + (ink(palette[bytes.charCodeAt(i + 3)]) ? black : 0);
+    const mask = bytes.charCodeAt(i + 4);
+    for (let face = 0; face < sides.length; face++) if (mask & (1 << face)) sides[face].add(cell);
+    middle = add(middle, put([x - 128, y - 128, z - 128]));
   }
+  FACES.forEach(({ normal, corners }, face) => {
+    const tiles = sides[face];
+    const u = normal[0] ? 1 : 0;
+    const v = normal[2] ? 1 : 2;
+    const facing = turn(normal);
+    for (const cell of tiles) {
+      tiles.delete(cell);
+      let width = 1, height = 1;
+      while (tiles.delete(cell + width * stride[u])) width++;
+      rows: for (;; height++) {
+        const next = cell + height * stride[v];
+        for (let i = 0; i < width; i++) if (!tiles.has(next + i * stride[u])) break rows;
+        for (let i = 0; i < width; i++) tiles.delete(next + i * stride[u]);
+      }
+      const origin = stride.map((step) => (Math.floor(cell / step) % 512) - 128) as Vec3;
+      const [a, b, d, e] = corners.map((corner) => {
+        const p = add(origin, corner);
+        p[u] += corner[u] * (width - 1);
+        p[v] += corner[v] * (height - 1);
+        return put(p);
+      });
+      M.ink = cell >= black;
+      M.quad(a, b, d, e, facing);
+    }
+  });
   const count = bytes.length / 5 || 1;
   return [middle[0] / count, middle[1] / count, middle[2] / count];
 }

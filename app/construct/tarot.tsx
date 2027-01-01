@@ -16,7 +16,6 @@ import { numberOf, numeralOf, type Thing } from "./things";
 
 /** Dots of the drawing to each of the units it's drawn in, and how many of them go at once. */
 const FINE = 2.2;
-const GRAIN = 4;
 /** How many goes it takes them all in. */
 const STEPS = 90;
 const [W, H] = [Math.round(WIDE * FINE), Math.round(TALL * FINE)];
@@ -25,7 +24,7 @@ const [W, H] = [Math.round(WIDE * FINE), Math.round(TALL * FINE)];
 export type Spot = { wide: [x: number, y: number, size: number]; tall: [x: number, y: number, size: number] };
 
 /** How a card comes or goes: the seconds it waits, how long it takes, and where on it that starts. It's just there, or not, if they're left out. */
-export type Turn = { there: boolean; wait?: number; takes?: number; from?: [number, number] };
+export type Turn = { there: boolean; wait?: number; takes?: number; from?: [number, number]; quick?: boolean; prepared?: Promise<boolean> };
 
 /** Which way the page is going, 1 for down, and whether the card's coming or going with it. */
 export type Scroll = { way: number; gone: boolean };
@@ -87,16 +86,16 @@ export function printed({ key, titles, sun }: Thing) {
 }
 
 /** The order the grains go in, in so many steps, and how long that is in seconds if it's spreading from somewhere. */
-function shuffle(from?: [number, number]) {
+function shuffle(grain: number, from?: [number, number]) {
   const steps: number[][] = Array.from({ length: STEPS + 1 }, () => []);
-  const [across, down] = [Math.ceil(W / GRAIN), Math.ceil(H / GRAIN)];
+  const [across, down] = [Math.ceil(W / grain), Math.ceil(H / grain)];
   const far = (x: number, y: number) => (from ? Math.hypot((x - from[0]) * CARD.shape, y - from[1]) * CARD.pour : 0);
   const spill = from ? CARD.spill : 1;
   const last = spill + Math.max(far(0, 0), far(1, 0), far(0, 1), far(1, 1));
   for (let y = 0; y < down; y++) {
     for (let x = 0; x < across; x++) {
       const when = far(x / across, y / down) + Math.random() * spill;
-      steps[Math.floor((when / last) * STEPS)].push(x * GRAIN, y * GRAIN);
+      steps[Math.floor((when / last) * STEPS)].push(x * grain, y * grain);
     }
   }
   return { steps, last };
@@ -113,6 +112,7 @@ type Props = {
   /** Raised from elsewhere on the page, like its item in the section list. */
   pointed?: boolean;
   reduced: boolean;
+  saving: boolean;
   onPoint: () => void;
   onLeave: () => void;
   onPick: (at: [number, number]) => void;
@@ -121,7 +121,7 @@ type Props = {
 /** The card's own edge, which is as thick as it gets. */
 const edge = "absolute bg-[#f4f3ef] outline outline-[#141414] transition-opacity duration-200 group-data-[whole=false]:opacity-0";
 
-function Tarot({ ref, thing, spot, turn, scroll, near, pointed, reduced, onPoint, onLeave, onPick }: Props) {
+function Tarot({ ref, thing, spot, turn, scroll, near, pointed, reduced, saving, onPoint, onLeave, onPick }: Props) {
   const button = useRef<HTMLButtonElement>(null);
   const face = useRef<HTMLCanvasElement>(null);
   const art = useRef<HTMLCanvasElement>(null);
@@ -138,16 +138,13 @@ function Tarot({ ref, thing, spot, turn, scroll, near, pointed, reduced, onPoint
     },
   }));
 
-  const { there, wait = 0, takes = 0, from } = turn;
+  const { there, wait = 0, takes = 0, from, quick, prepared } = turn;
   useEffect(() => {
     let raf = 0;
     let dead = false;
     const g = face.current!.getContext("2d")!;
-    const mask = document.createElement("canvas");
-    [mask.width, mask.height] = [W, H];
-    const m = mask.getContext("2d")!;
 
-    void printed(thing).then((print) => {
+    void printed(thing).then(async (print) => {
       if (dead) return;
       art.current = print;
       const settle = () => {
@@ -160,25 +157,31 @@ function Tarot({ ref, thing, spot, turn, scroll, near, pointed, reduced, onPoint
       if (!there) {
         // (one that was never there has nothing to lose)
         setUp(button.current!.matches(":hover, :focus-visible") || button.current!.dataset.up === "true");
+        if (prepared && !(await prepared)) return;
+        if (dead) return;
         setWhole(false);
       }
       if (reduced || !(takes || from)) return settle();
-      const { steps, last } = shuffle(from);
-      const length = from ? last : takes;
-      const start = performance.now() + wait * 1000;
+      // Only a returning card needs a mask. On the way out we erase the face directly.
+      const pen = there ? document.createElement("canvas").getContext("2d")! : g;
+      if (there) [pen.canvas.width, pen.canvas.height] = [W, H];
+      const grain = quick ? 12 : button.current!.clientWidth < 240 ? 6 : 4;
+      const { steps, last } = shuffle(grain, from);
+      const speed = quick ? CARD.quick : 1;
+      const length = (from ? last : takes) / speed;
+      const start = performance.now() + (wait * 1000) / speed;
       let done = 0;
       const tick = (now: number) => {
         const upTo = Math.min(STEPS + 1, Math.floor(((now - start) / 1000 / length) * STEPS));
         raf = requestAnimationFrame(tick);
         if (upTo <= done) return;
-        const pen = there ? m : g;
         pen.beginPath();
-        for (; done < upTo; done++) for (let i = 0; i < steps[done].length; i += 2) pen.rect(steps[done][i], steps[done][i + 1], GRAIN, GRAIN);
+        for (; done < upTo; done++) for (let i = 0; i < steps[done].length; i += 2) pen.rect(steps[done][i], steps[done][i + 1], grain, grain);
         if (!there) g.globalCompositeOperation = "destination-out";
         pen.fill();
         if (there) {
           g.globalCompositeOperation = "copy";
-          g.drawImage(mask, 0, 0);
+          g.drawImage(pen.canvas, 0, 0);
           g.globalCompositeOperation = "source-in";
           g.drawImage(print, 0, 0);
         }
@@ -192,12 +195,14 @@ function Tarot({ ref, thing, spot, turn, scroll, near, pointed, reduced, onPoint
       dead = true;
       cancelAnimationFrame(raf);
     };
-  }, [thing, there, wait, takes, from, reduced]);
+  }, [thing, there, wait, takes, from, quick, prepared, reduced]);
 
   const [turned, over] = FACING[(numberOf(thing.key) - 1) % FACING.length];
   const [[x, y, size], [tx, ty, tsize]] = [spot.wide, spot.tall];
   const off = `${(scroll.gone ? -scroll.way : scroll.way) * (105 + near * 45)}cqh`;
-  const place = { "--x": x, "--y": y, "--s": size, "--tx": tx, "--ty": ty, "--ts": tsize, "--w": "min(46cqw, 24cqh)", "--off": off, "--turned": turned };
+  // Keep the waiting card above the words, including when the links take three lines.
+  const row = tsize < 0.5 ? `clamp(50cqh, 93cqh - 5rem - var(--details, 7.5rem), ${ty}cqh)` : `${ty}cqh`;
+  const place = { "--x": x, "--y": y, "--s": size, "--tx": tx, "--ty": row, "--ts": tsize, "--w": "min(46cqw, 24cqh)", "--off": off, "--turned": turned };
   const [cos, sin] = [Math.cos((turned / 180) * Math.PI), Math.sin((turned / 180) * Math.PI)];
   const [side, front] = [FALL[0] * cos - FALL[1] * sin, FALL[0] * sin + FALL[1] * cos];
   const raised = "[transform:translate3d(0,-3%,30px)_rotateY(calc(var(--turned)*-0.55deg))_rotateX(6deg)]";
@@ -226,7 +231,7 @@ function Tarot({ ref, thing, spot, turn, scroll, near, pointed, reduced, onPoint
       style={place as CSSProperties}
       className={tw(
         "group pointer-events-none absolute top-0 left-0 block aspect-5/6 w-(--w) focus-visible:outline-hidden wide:[--w:min(26cqw,37cqh)]!",
-        "[transform:translate(calc(var(--tx)*1cqw-50%),calc(var(--ty)*1cqh-50%))_scale(var(--ts))] wide:[transform:translate(calc(var(--x)*1cqw-50%),calc(var(--y)*1cqh-50%))_scale(var(--s))]",
+        "[transform:translate(calc(var(--tx)*1cqw-50%),calc(var(--ty)-50%))_scale(var(--ts))] wide:[transform:translate(calc(var(--x)*1cqw-50%),calc(var(--y)*1cqh-50%))_scale(var(--s))]",
         whole && "transition-transform duration-500 ease-in-out motion-reduce:transition-none",
         !!scroll.way && (scroll.gone ? "animate-depart" : "animate-arrive"),
         "motion-reduce:animate-none"
@@ -241,7 +246,7 @@ function Tarot({ ref, thing, spot, turn, scroll, near, pointed, reduced, onPoint
           style={{ height: `${front * 23}%`, transform: `translateY(24px) rotateX(90deg) skewX(${Math.atan2(side, front)}rad)` }}
         />
         <span
-          className="animate-afloat absolute inset-0 [transform-style:preserve-3d] group-data-[whole=false]:[animation-play-state:paused] motion-reduce:animate-none"
+          className={tw("absolute inset-0 [transform-style:preserve-3d] group-data-[whole=false]:[animation-play-state:paused] motion-reduce:animate-none", !saving && "animate-afloat")}
           style={{ animationDelay: `${-near * 2.3}s`, rotate: `${over}deg` }}
         >
           <span

@@ -39,12 +39,16 @@ export function model(M: Mesh, { p, n, i }: Model, at: (p: Vec3) => Vec3, facing
   const points = new Int16Array(bytes(p));
   const normals = new Int8Array(bytes(n));
   const corners = new Uint16Array(bytes(i));
-  const read = (list: Int16Array | Int8Array, k: number, by: number): Vec3 => [list[k * 3] / by, list[k * 3 + 1] / by, list[k * 3 + 2] / by];
+  // Neighbouring triangles share corners. Pose each point and normal only once.
+  const placed: Vec3[] = [];
+  const turned: Vec3[] = [];
+  for (let k = 0; k < points.length; k += 3) {
+    placed.push(at([points[k] / 1000, points[k + 1] / 1000, points[k + 2] / 1000]));
+    turned.push(norm(facing([normals[k] / 127, normals[k + 1] / 127, normals[k + 2] / 127])));
+  }
   for (let t = 0; t < corners.length; t += 3) {
-    const [a, b, c] = [corners[t], corners[t + 1], corners[t + 2]];
-    const [pa, pb, pc] = [a, b, c].map((k) => at(read(points, k, 1000)));
-    const [na, nb, nc] = [a, b, c].map((k) => norm(facing(read(normals, k, 127))));
-    M.quad(pa, pb, pc, pc, na, nb, nc, nc);
+    const a = corners[t], b = corners[t + 1], c = corners[t + 2];
+    M.quad(placed[a], placed[b], placed[c], placed[c], turned[a], turned[b], turned[c], turned[c]);
   }
 }
 

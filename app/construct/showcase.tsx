@@ -15,7 +15,8 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { ready } from "./drawings";
 import type { Card } from "./engine";
-import Icon, { ProjectIcon } from "./icons";
+import Icon from "./icons";
+import { usePowerSaver } from "./power";
 import { mountStage, type Stage } from "./stage";
 import Tarot, { printed, type Handle, type Scroll, type Spot, type Turn } from "./tarot";
 import { addressOf, firstAt, sectionOf, stops, whereIs } from "./things";
@@ -79,11 +80,16 @@ function Showcase() {
   const [hand, setHand] = useState<Hand>(() => deal(0, 0));
   const [old, setOld] = useState<Hand | null>(null);
   const held = useRef(hand);
-  const timers = useRef<{ old?: ReturnType<typeof setTimeout>; pick?: ReturnType<typeof setTimeout>; turn: number }>({ turn: 0 });
+  const timers = useRef<{ old?: ReturnType<typeof setTimeout>; pick?: ReturnType<typeof setTimeout> }>({});
   // Which part of what's been picked is picked itself, and which is being pointed at
   const [part, setPart] = useState<number | null>(null);
   const [pointed, setPointed] = useState<number | null>(null);
   const { at, picked } = hand;
+  const saving = usePowerSaver(at, picked);
+  const power = useRef(false);
+  useEffect(() => {
+    power.current = saving;
+  }, [saving]);
   const shown = picked === null ? null : stops[at][picked];
   const game = shown?.key === "arcade";
   // The card that's being pointed at
@@ -107,28 +113,30 @@ function Showcase() {
 
   /** Picks a card where it's been touched, or none of them. Whatever was picked before goes back to being one. */
   const pick = useCallback(
-    async (n: number | null, touched: [number, number] = [0.5, 0.5]) => {
+    (n: number | null, touched: [number, number] = [0.5, 0.5]) => {
       clearTimeout(timers.current.pick);
-      const turn = ++timers.current.turn;
-      const { at } = held.current;
-      if (n === held.current.picked) return;
-      if (n !== null) await ready(stops[at][n].drawing).catch(() => null);
-      if (turn !== timers.current.turn) return;
-      const { picked: was, cards } = held.current;
+      const { at, picked: was, cards } = held.current;
+      if (n === was) return;
       const from = n === null ? undefined : lies(at, n);
+      const quick = power.current;
+      // The words and the other cards respond now. Keep the ink on this card until the scene is ready for it.
+      let release: ((drawn: boolean) => void) | undefined;
+      const prepared = from && new Promise<boolean>((resolve) => {
+        release = resolve;
+      });
       flushSync(() =>
         lay({
           ...held.current,
           picked: n,
           cards: cards.map(({ spot, turn }, i) => {
-            if (i === n) return { spot, turn: { there: false, from: touched } };
-            return { spot: place(cards.length, i, n), turn: i === was ? { there: true, wait: 0.4, takes: 0.4 } : turn };
+            if (i === n) return { spot, turn: { there: false, from: touched, quick, prepared } };
+            return { spot: place(cards.length, i, n), turn: i === was ? { there: true, wait: 0.4, takes: 0.4, quick } : turn };
           }),
         })
       );
       const home = was === null ? undefined : lies(at, was);
       if (n === null) stage.current?.clear(home);
-      else stage.current?.show(stops[at][n].drawing, from && { ...from, picked: touched }, home);
+      else void stage.current?.show(stops[at][n].drawing, from && { ...from, picked: touched }, home).then(release);
     },
     [lay, lies]
   );
@@ -139,7 +147,6 @@ function Showcase() {
       const { at, cards } = held.current;
       const way = Math.sign(to - at);
       clearTimeout(timers.current.pick);
-      timers.current.turn++;
       if (way) {
         clearTimeout(timers.current.old);
         setOld({ at, picked: null, cards, scroll: { way, gone: true } });
@@ -148,9 +155,9 @@ function Showcase() {
       }
       const plain = firstAt(to) === null ? null : (asked ?? 0);
       lay({ ...deal(to, way), picked: plain });
-      if (plain !== null) return stage.current?.show(stops[to][plain].drawing);
+      if (plain !== null) return void stage.current?.show(stops[to][plain].drawing);
       stage.current?.clear();
-      if (asked !== null) timers.current.pick = setTimeout(() => void pick(asked), ASKED);
+      if (asked !== null) timers.current.pick = setTimeout(() => pick(asked), ASKED);
     },
     [lay, pick]
   );
@@ -161,7 +168,7 @@ function Showcase() {
       const { at, picked } = held.current;
       if (firstAt(at) !== null && picked) {
         if (by > 0) return;
-        void pick(0);
+        pick(0);
         address(at, 0);
       } else if (stops[at + by]) {
         go(at + by, null);
@@ -176,22 +183,23 @@ function Showcase() {
     const { at, picked } = held.current;
     const was = firstAt(at);
     if (picked === was) return;
-    void pick(was);
+    pick(was);
     address(at, was);
   }, [pick]);
 
   useEffect(() => {
     const land = () => {
       const { at, picked } = whereIs(location.hash.slice(1));
-      if (landed && at === held.current.at) void pick(picked);
+      if (landed && at === held.current.at) pick(picked);
       else go(at, picked);
       landed = true;
     };
     let landed = false;
-    stage.current = mountStage(canvases.current, () => {
+    const bounds = () => {
       const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = box.current!;
       return [offsetLeft, offsetTop, offsetWidth, offsetHeight];
-    });
+    };
+    stage.current = mountStage(canvases.current, bounds, () => power.current);
     land();
     window.addEventListener("popstate", land);
     const { current: waiting } = timers;
@@ -199,7 +207,6 @@ function Showcase() {
       window.removeEventListener("popstate", land);
       clearTimeout(waiting.old);
       clearTimeout(waiting.pick);
-      waiting.turn++;
       stage.current?.destroy();
       stage.current = null;
     };
@@ -207,6 +214,7 @@ function Showcase() {
 
   // The next stop's cards are drawn while this one's being looked at, or what's there is worked out if it has none
   useEffect(() => {
+    if (saving) return;
     const soon = setTimeout(() => {
       const next = stops[at + 1] ?? [];
       if (!next.length) return;
@@ -214,7 +222,7 @@ function Showcase() {
       else next.forEach((thing) => void printed(thing).catch(() => null));
     }, 1500);
     return () => clearTimeout(soon);
-  }, [at]);
+  }, [at, saving]);
 
   // Pointing at something on the shelf brings it out, but a game waits to be picked
   const brought = game ? part : pointed;
@@ -283,7 +291,7 @@ function Showcase() {
     const { href, opens } = shown!.parts![index];
     if (opens) {
       const inside = stops[at].findIndex(({ key }) => key === opens);
-      void pick(inside);
+      pick(inside);
       address(at, inside, true);
     } else if (href) window.open(href, "_blank", "noopener");
     else setPart(part === index ? null : index);
@@ -297,19 +305,19 @@ function Showcase() {
   // What's being looked at: a thing on the shelf, whatever's picked, a hovered card, or the section's own name
   const aimed = pointed === null || game ? undefined : shown?.parts?.[pointed];
   const section = sectionOf(at);
-  const hasProjectIcons = section && stops[at].some(({ logo }) => logo);
   const names = aimed
     ? [aimed.title]
     : (shown?.titles ?? (near === null ? (section ? [section] : stops[at].flatMap(({ titles }) => titles)) : stops[at][near].titles));
-  const title = tw(
-    hasProjectIcons && shown?.logo ? "text-[7.9vw]" : "text-[8.6vw]",
-    "font-mono leading-none font-bold tracking-tight wide:text-[clamp(40px,min(6.2vw,10vh),112px)]"
-  );
+  const title = "font-mono text-[8.6vw] leading-none font-bold tracking-tight wide:text-[clamp(40px,min(6.2vw,10vh),112px)]";
 
   return (
     <div
       ref={page}
-      className={tw("fixed inset-0 z-20 touch-pinch-zoom overflow-hidden bg-[#f4f3ef] text-[#141414] select-none [container-type:size]", pointed !== null && "cursor-pointer")}
+      className={tw(
+        "fixed inset-0 z-20 touch-pinch-zoom overflow-hidden bg-[#f4f3ef] text-[#141414] select-none [container-type:size]",
+        section && (shown?.links?.length ?? 0) > 1 && "[--details:10rem]",
+        pointed !== null && "cursor-pointer"
+      )}
       onPointerDown={(e) => {
         const held = !onWords(e) && !!stage.current?.press(e.clientX, e.clientY);
         finger.current = { held, from: !held && part === null && e.pointerType === "touch" ? [e.clientX, e.clientY] : null };
@@ -350,13 +358,14 @@ function Showcase() {
                     near={n}
                     pointed={dealt === hand && picked === null && near === n}
                     reduced={reduced}
+                    saving={saving}
                     onPoint={() => {
                       setNear(n);
-                      void ready(thing.drawing).catch(() => null);
+                      if (!saving) void ready(thing.drawing).catch(() => null);
                     }}
                     onLeave={() => setNear(null)}
                     onPick={(touched) => {
-                      void pick(n, touched);
+                      pick(n, touched);
                       address(dealt.at, n);
                     }}
                   />
@@ -378,9 +387,8 @@ function Showcase() {
       <div ref={box} className="pointer-events-none absolute top-[5%] left-[4%] h-[46%] w-[92%] wide:top-[4%] wide:left-[24%] wide:h-[65%] wide:w-[72%]" />
 
       <div className="absolute inset-x-5 bottom-5 wide:inset-x-[4.5%] wide:bottom-[4%]">
-        <h1 className={tw(title, shown?.logo && "flex items-center gap-[0.16em]")}>
-          {shown?.logo && <ProjectIcon key={shown.logo} name={shown.logo} />}
-          {reduced ? (
+        <h1 className={title}>
+          {reduced || saving ? (
             names[0]
           ) : (
             <Scrambled
@@ -395,11 +403,11 @@ function Showcase() {
             />
           )}
         </h1>
-        {/* Keep the title and its icon below the cards on short phones. */}
+        {/* Keep the title below the cards on short phones. */}
         <div
           className={tw(
             "relative mt-3 pr-12 wide:mt-3.5 wide:h-26 wide:pr-14",
-            hasProjectIcons ? "h-[clamp(7.5rem,35cqh-5.5rem,11rem)]" : "h-44"
+            section ? "h-[clamp(var(--details,7.5rem),35cqh-5.5rem,11rem)]" : "h-44"
           )}
         >
           {stops.map((stop, index) => {
@@ -412,23 +420,25 @@ function Showcase() {
                 className="absolute inset-0 flex flex-col items-start gap-y-2 transition-opacity delay-200 duration-300 starting:opacity-0"
               >
                 <ul className="-mx-2 flex flex-wrap gap-x-1 font-mono text-[13px]" onMouseLeave={() => setNear(null)}>
-                  {stop.map(({ key, titles, icon, logo, drawing }, n) => (
+                  {stop.map(({ key, titles, icon, drawing }, n) => (
                     <li
                       key={key}
-                      onMouseEnter={() => {
+                      onPointerEnter={(e) => {
+                        if (e.pointerType === "touch") return;
                         setNear(n);
-                        void ready(drawing).catch(() => null);
+                        if (!saving) void ready(drawing).catch(() => null);
                       }}
                     >
                       <button
                         type="button"
-                        onFocus={() => {
+                        onFocus={(e) => {
+                          if (!e.currentTarget.matches(":focus-visible")) return;
                           setNear(n);
-                          void ready(drawing).catch(() => null);
+                          if (!saving) void ready(drawing).catch(() => null);
                         }}
                         onBlur={() => setNear(null)}
                         onClick={() => {
-                          void pick(n, [0.5, 0.5]);
+                          pick(n, [0.5, 0.5]);
                           address(index, n);
                         }}
                         className="group cursor-pointer focus-visible:outline-hidden"
@@ -437,7 +447,7 @@ function Showcase() {
                           data-selected={open && near === n}
                           className={tw("inline-flex items-center gap-1.5 px-2 py-1 data-[selected=true]:bg-[#141414] data-[selected=true]:text-[#f4f3ef]", inked)}
                         >
-                          {logo ? <ProjectIcon name={logo} small /> : icon && <Icon name={icon} />}
+                          {icon && <Icon name={icon} />}
                           {titles[0]}
                         </span>
                       </button>

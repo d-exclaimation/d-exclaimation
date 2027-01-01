@@ -5,27 +5,6 @@
 //  Project characters and small line icons, drawn with the same pen as the page arrows
 //
 
-const projects = {
-  jet: ["/favicon.svg", "/talker-animated.svg"],
-  commander: ["/icon/commander.svg", "/icon/commander-animated.svg"],
-  boxed: ["/icon/boxed.svg", "/icon/boxed-animated.svg"],
-} as const;
-
-export type ProjectIconName = keyof typeof projects;
-
-export function ProjectIcon({ name, small = false }: { name: ProjectIconName; small?: boolean }) {
-  const [still, animated] = projects[name];
-  if (small) return <img src={still} alt="" draggable={false} width={24} height={24} className="size-6 shrink-0" />;
-
-  // The bouncing drawing has an 80-unit frame around the same 64 units of ink.
-  return (
-    <picture className="pointer-events-none flex size-[1em] shrink-0 items-center justify-center">
-      <source media="(prefers-reduced-motion: no-preference)" srcSet={animated} />
-      <img src={still} alt="" draggable={false} width={64} height={64} className="size-full max-w-none shrink-0 motion-safe:size-[125%]" />
-    </picture>
-  );
-}
-
 const paths = {
   dish: "M4 12a8 8 0 0 0 8.5 4.5L5.5 8A8 8 0 0 0 4 12ZM9 12l5-5M13 4l3 3",
   spotlight: "M3 7l6-4 2.5 3.5-6 4ZM11 5l6 4M9 9l5 8M7 11v6M4 17h6",
@@ -50,9 +29,13 @@ const paths = {
   play: "M6 4.5l10 5.5-10 5.5Z",
 } as const;
 
-export type IconName = keyof typeof paths;
+export type IconName = keyof typeof paths | "commander" | "boxed";
 
 function Icon({ name }: { name: IconName }) {
+  if (name === "commander" || name === "boxed") {
+    return <img src={`/icon/${name}.svg`} alt="" draggable={false} width={24} height={24} className="size-6 shrink-0" />;
+  }
+
   return (
     <svg
       viewBox="0 0 20 20"

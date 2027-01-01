@@ -62,6 +62,9 @@ const around = (f: Axis, r: number, x: number, t: number): Vec3 =>
 const radial = (f: Axis, t: number): Vec3 => add(scale(f.u, Math.cos(t)), scale(f.v, Math.sin(t)));
 
 export class Mesh {
+  /** Film frames are packed four corners at a time. Standalone meshes can omit a triangle with two identical corners. */
+  constructor(private readonly layout: "quads" | "triangles" = "quads") {}
+
   positions: number[] = [];
   normals: number[] = [];
   sections: number[] = [];
@@ -88,6 +91,7 @@ export class Mesh {
     this.vertex(a, na);
     this.vertex(b, nb);
     this.vertex(c, nc);
+    if (this.layout === "triangles" && c === d) return;
     this.vertex(a, na);
     this.vertex(c, nc);
     this.vertex(d, nd);

@@ -81,7 +81,7 @@ function drop(M: Mesh, at: Vec3, r: number) {
 
 export async function boxed(): Promise<Blueprint> {
   const scene: Scene = await fetch("/boxed/room.json").then((r) => r.json());
-  const M = new Mesh();
+  const M = new Mesh("triangles");
   const sections: Section[] = [];
   const part = (rank: number, offset: Vec3, rest: Partial<Section> = {}) => {
     M.section = sections.length;

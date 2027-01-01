@@ -7,6 +7,7 @@
 
 import { Mesh, RAD, add, cross, dot, norm, scale, sub, type Vec3 } from "./mesh";
 import {
+  CARD,
   FAR,
   FLAME_FS,
   GRAIN_FS,
@@ -136,8 +137,8 @@ const HURRY = 1.8;
 /** The same when it's going back into a card, and how long one coming off a card leaves the sand to get there. */
 const RETURN = 0.75;
 const LEAD = 0.45;
-/** Seconds between planned camera positions. */
-const BEAT = 1 / 20;
+/** A smaller cloud for power saving. The points are randomly ordered, so even a prefix covers the whole drawing. */
+const fewer = (count: number) => Math.min(18_000, Math.round(count / 20));
 
 const ease = (t: number) => t * t * (3 - 2 * t);
 const clamp = (v: number) => Math.min(1, Math.max(0, v));
@@ -199,15 +200,17 @@ function multiply(a: number[], b: number[]) {
 
 /** Scatters grains over the mesh by area, so sand lands evenly across every surface. */
 function scatter(position: Float32Array, section: Float32Array, grains: number, lows: Float32Array, highs: Float32Array) {
+  if (!grains) return { target: new Float32Array(), seeds: new Float32Array() };
   const triangles = position.length / 9;
   const sizes = new Float32Array(triangles);
   const surface = new Float32Array(MAX_SECTIONS);
   for (let i = 0; i < triangles; i++) {
     const o = i * 9;
-    const ab: Vec3 = [position[o + 3] - position[o], position[o + 4] - position[o + 1], position[o + 5] - position[o + 2]];
-    const ac: Vec3 = [position[o + 6] - position[o], position[o + 7] - position[o + 1], position[o + 8] - position[o + 2]];
-    const n = cross(ab, ac);
-    sizes[i] = Math.hypot(n[0], n[1], n[2]) / 2;
+    // Twice the area is the length of the cross product. Don't allocate three arrays per triangle.
+    const ax = position[o + 3] - position[o], ay = position[o + 4] - position[o + 1], az = position[o + 5] - position[o + 2];
+    const bx = position[o + 6] - position[o], by = position[o + 7] - position[o + 1], bz = position[o + 8] - position[o + 2];
+    const x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx;
+    sizes[i] = Math.sqrt(x * x + y * y + z * z) / 2;
     surface[section[i * 3]] += sizes[i];
   }
   // A bladed part has far more surface than it shows, so it gets the sand of its outline rather than of every blade
@@ -252,12 +255,14 @@ function scatter(position: Float32Array, section: Float32Array, grains: number, 
 }
 
 /** Draws onto the whole of `canvas`, keeping the construct inside `stage`, its left, top, width and height there. */
-export function mountConstruct(canvas: HTMLCanvasElement, stage: () => number[], blueprint: Blueprint): Construct {
+export function mountConstruct(canvas: HTMLCanvasElement, stage: () => number[], blueprint: Blueprint, saving: () => boolean): Construct {
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let lowPower = saving();
   const gl = canvas.getContext("webgl2", {
     antialias: false,
     alpha: true,
     depth: false,
-    powerPreference: "high-performance",
+    powerPreference: lowPower ? "low-power" : "high-performance",
   });
   if (!gl) throw new Error("WebGL2 is unavailable");
   if (!gl.getExtension("EXT_color_buffer_float")) throw new Error("Float render targets are unavailable");
@@ -319,7 +324,8 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: () => number[],
     gl.vertexAttribPointer(i, size, gl.FLOAT, false, 0, 0);
   });
 
-  const grains = Math.round((blueprint.grains ?? 960_000) * (window.innerWidth < 800 ? 0.375 : 1));
+  const count = blueprint.grains ?? 960_000;
+  const grains = still ? 0 : lowPower ? fewer(count) : Math.round(count * (window.innerWidth < 800 ? 0.375 : 1));
   const { target, seeds } = scatter(position, section, grains, lows, highs);
   const sandVao = gl.createVertexArray();
   gl.bindVertexArray(sandVao);
@@ -386,7 +392,8 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: () => number[],
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, order, gl.STATIC_DRAW);
     }
     gl.bindVertexArray(null);
-    const loose = film!.grains?.(index) ?? 0;
+    const amount = film!.grains?.(index) ?? 0;
+    const loose = still ? 0 : lowPower ? fewer(amount) : amount;
     return (shapes[index] = { vao, count: quads * 6, sand: loose ? { vao: sandOf(positions, loose), count: loose } : undefined });
   };
 
@@ -429,8 +436,8 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: () => number[],
   const inkProgram = compile(gl, QUAD_VS, INK_FS);
   const sandProgram = compile(gl, SAND_VS, GRAIN_FS);
   const looseProgram = film?.grains ? compile(gl, LOOSE_VS, SAND_FS) : null;
-  const jetProgram = compile(gl, JET_VS, SAND_FS);
-  const flameProgram = compile(gl, QUAD_VS, FLAME_FS);
+  const jetProgram = jets ? compile(gl, JET_VS, SAND_FS) : null;
+  const flameProgram = flame ? compile(gl, QUAD_VS, FLAME_FS) : null;
 
   // Parts form apart, lock in by rank, hold, then return to sand
   const ordered = [...sections].sort((a, b) => a.rank - b.rank);
@@ -495,17 +502,41 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: () => number[],
     const back = backAt(t);
     const right = norm(cross([0, 0, 1], back));
     const up = cross(back, right);
-    const points = cornersAt(t).map((p): Vec3 => [dot(p, right), dot(p, up), dot(p, back)]);
-    const depth = points.reduce((sum, p) => sum + p[2], 0) / points.length;
-    let across = (Math.min(...points.map((p) => p[0])) + Math.max(...points.map((p) => p[0]))) / 2;
-    let along = (Math.min(...points.map((p) => p[1])) + Math.max(...points.map((p) => p[1]))) / 2;
+    const points = cornersAt(t);
+    let depth = 0;
+    let left = Infinity, rightmost = -Infinity, bottom = Infinity, top = -Infinity;
+    for (let i = 0; i < points.length; i++) {
+      const p = points[i];
+      const x = dot(p, right), y = dot(p, up), z = dot(p, back);
+      depth += z;
+      left = Math.min(left, x);
+      rightmost = Math.max(rightmost, x);
+      bottom = Math.min(bottom, y);
+      top = Math.max(top, y);
+      points[i] = [x, y, z];
+    }
+    depth /= points.length;
+    let across = (left + rightmost) / 2;
+    let along = (bottom + top) / 2;
     let distance = 0;
     for (let pass = 0; pass < 4; pass++) {
-      distance = Math.max(...points.map((p) => p[2] - depth + Math.max(Math.abs(p[0] - across) / (LENS * wide), Math.abs(p[1] - along) / (LENS * tall))));
-      const xs = points.map((p) => (p[0] - across) / (distance - (p[2] - depth)));
-      const ys = points.map((p) => (p[1] - along) / (distance - (p[2] - depth)));
-      across += ((Math.min(...xs) + Math.max(...xs)) / 2) * distance;
-      along += ((Math.min(...ys) + Math.max(...ys)) / 2) * distance;
+      distance = 0;
+      for (const p of points) {
+        const fit = Math.max(Math.abs(p[0] - across) / (LENS * wide), Math.abs(p[1] - along) / (LENS * tall));
+        distance = Math.max(distance, p[2] - depth + fit);
+      }
+      left = bottom = Infinity;
+      rightmost = top = -Infinity;
+      for (const p of points) {
+        const d = distance - (p[2] - depth);
+        const x = (p[0] - across) / d, y = (p[1] - along) / d;
+        left = Math.min(left, x);
+        rightmost = Math.max(rightmost, x);
+        bottom = Math.min(bottom, y);
+        top = Math.max(top, y);
+      }
+      across += ((left + rightmost) / 2) * distance;
+      along += ((bottom + top) / 2) * distance;
     }
     return { focus: add(add(scale(right, across), scale(up, along)), scale(back, depth)), distance };
   };
@@ -523,9 +554,11 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: () => number[],
     );
   };
 
+  // Interpolate between fewer camera positions on low power. Keep the same quarter-second smoothing.
+  const beat = lowPower ? 1 / 8 : 1 / 20;
   /** Plans the whole shot ahead of time. Room is widened by as much as it is then softened, so the camera never cuts anything off. */
   const plan = () => {
-    const reach = 5;
+    const reach = Math.round(0.25 / beat);
     const soften = (values: number[]) => {
       let out = values;
       for (let pass = 0; pass < 2; pass++) {
@@ -536,17 +569,17 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: () => number[],
       }
       return out;
     };
-    const raw = Array.from({ length: Math.ceil((locked + extended + 1.6) / BEAT) + 1 }, (_, i) => frameAt(i * BEAT));
+    const raw = Array.from({ length: Math.ceil((locked + extended + 1.6) / beat) + 1 }, (_, i) => frameAt(i * beat));
     const axes = [0, 1, 2].map((c) => soften(raw.map((s) => s.focus[c])));
     const focuses = raw.map((_, i): Vec3 => [axes[0][i], axes[1][i], axes[2][i]]);
-    const room = focuses.map((focus, i) => roomFor(i * BEAT, focus));
+    const room = focuses.map((focus, i) => roomFor(i * beat, focus));
     const distances = soften(room.map((_, i) => Math.max(...room.slice(Math.max(0, i - reach * 2), i + reach * 2 + 1))));
     return distances.map((distance, i): Shot => ({ focus: focuses[i], distance }));
   };
 
   let shots: Shot[] = [];
   const shotAt = (t: number): Shot => {
-    const at = Math.min(Math.max(0, t) / BEAT, shots.length - 1);
+    const at = Math.min(Math.max(0, t) / beat, shots.length - 1);
     const a = shots[Math.floor(at)];
     const b = shots[Math.ceil(at)];
     const k = at - Math.floor(at);
@@ -605,10 +638,11 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: () => number[],
   const fit = () => {
     const w = canvas.clientWidth || 1440;
     const h = canvas.clientHeight || 900;
-    const r = Math.min(window.devicePixelRatio || 1, 2);
+    const r = Math.min(window.devicePixelRatio || 1, lowPower ? 1.25 : 2);
     const area = stage();
     const resized = w !== W || h !== H || r !== ratio || area.some((value, i) => value !== box[i]);
     if (!resized && targets) return targets;
+    const reframe = h !== H || area[2] !== box[2] || area[3] !== box[3];
     W = w;
     H = h;
     ratio = r;
@@ -617,7 +651,7 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: () => number[],
     tall = box[3] / H;
     shiftX = ((box[0] + box[2] / 2) / W) * 2 - 1;
     shiftY = 1 - ((box[1] + box[3] / 2) / H) * 2;
-    if (resized) shots = plan();
+    if (reframe) shots = plan();
     // (setting its size wipes it, even to the size it was)
     if (canvas.width !== Math.floor(W * ratio)) canvas.width = W * ratio;
     if (canvas.height !== Math.floor(H * ratio)) canvas.height = H * ratio;
@@ -736,7 +770,7 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: () => number[],
       gl.bindTexture(gl.TEXTURE_2D, null);
     }
 
-    if (flame && fire > 0) {
+    if (flame && flameProgram && fire > 0) {
       const aspect = W / H;
       const lens = LENS;
       gl.enable(gl.BLEND);
@@ -774,7 +808,7 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: () => number[],
     gl.uniform1fv(sandProgram.u.uForm, forms);
     gl.uniform1fv(sandProgram.u.uFree, frees);
     gl.uniform1f(sandProgram.u.uTime, t);
-    gl.uniform1f(sandProgram.u.uSize, 1.5 * ratio);
+    gl.uniform1f(sandProgram.u.uSize, (lowPower ? 2 : 1.5) * ratio);
     gl.uniform1f(sandProgram.u.uFlow, blueprint.flow);
     gl.uniform3fv(sandProgram.u.uMid, mid);
     gl.uniform1f(sandProgram.u.uPoured, card ? poured : -1);
@@ -789,9 +823,9 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: () => number[],
       gl.uniform1i(sandProgram.u.uFace, 0);
     }
     // (once everything's whole there's none of it to see)
-    if (card || sections.some((_, i) => forms[i] > 0 && forms[i] < 1)) {
+    if (grains && (card || sections.some((_, i) => forms[i] > 0 && forms[i] < 1))) {
       gl.bindVertexArray(sandVao);
-      gl.drawArrays(gl.POINTS, 0, grains);
+      gl.drawArrays(gl.POINTS, 0, lowPower ? fewer(count) : grains);
       gl.bindTexture(gl.TEXTURE_2D, null);
     }
 
@@ -814,7 +848,7 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: () => number[],
       }
     }
 
-    if (jets) {
+    if (jets && jetProgram) {
       const power = clamp((t - locked - 0.3) / 0.4) * (1 - clamp((t - undo + 0.9) / 0.6));
       if (power > 0) {
         gl.useProgram(jetProgram.id);
@@ -826,7 +860,7 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: () => number[],
         gl.uniform1f(jetProgram.u.uPower, power);
         gl.uniform1f(jetProgram.u.uSize, 1.5 * ratio);
         gl.bindVertexArray(emptyVao);
-        gl.drawArrays(gl.POINTS, 0, 42_000);
+        gl.drawArrays(gl.POINTS, 0, lowPower ? fewer(42_000) : 42_000);
       }
     }
     gl.bindVertexArray(null);
@@ -838,14 +872,15 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: () => number[],
   };
 
   const step = (seconds: number) => {
-    clock += clock < locked ? seconds * hurry : seconds;
+    const travel = lowPower && (card || leaving) ? seconds * CARD.quick : seconds;
+    clock += clock < locked ? travel * hurry : seconds;
     if (clock >= end) {
       clock = 0;
       turning = 0;
     }
     turning += seconds * clamp((clock - locked + 0.4) / 1.4);
-    gone = clamp(gone + (leaving ? seconds / (card ? RETURN : LEAVE) : 0));
-    poured += seconds;
+    gone = clamp(gone + (leaving ? travel / (card ? RETURN : LEAVE) : 0));
+    poured += travel;
     // (by then it's all landed)
     if (!leaving && clock > locked) card = null;
     render(clock);
@@ -859,7 +894,9 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: () => number[],
   let made = 0;
   const tick = (now: number) => {
     raf = requestAnimationFrame(tick);
-    const delta = Math.min((now - last) / 1000, 1 / 20);
+    lowPower = saving();
+    if (lowPower && now - last < 1000 / 30 - 1) return;
+    const delta = Math.min((now - last) / 1000, lowPower ? 0.1 : 1 / 20);
     last = now;
     step(delta);
     if (!raf) return;
@@ -880,15 +917,15 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: () => number[],
 
   const play = (hurried = false, from?: Card) => {
     stop();
-    card = from ?? null;
-    print(from?.face);
+    card = still ? null : (from ?? null);
+    print(card?.face);
     poured = 0;
     clock = card ? -LEAD * HURRY : 0;
     turning = 0;
     gone = 0;
     leaving = null;
     hurry = hurried ? HURRY : 1;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (still) {
       // Just into the first of whatever it goes round, and after the page before has wiped the canvas
       turning = Number.EPSILON;
       clock = locked + 0.1;
@@ -918,7 +955,7 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: () => number[],
     press: (x, y) => blueprint.press?.(x, y, project) ?? false,
     find: (x, y) => (lens.length ? (blueprint.find?.(x, y, project) ?? -1) : -1),
     leave: (then, to) => {
-      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      if (still || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
         stop();
         then();
         return;
