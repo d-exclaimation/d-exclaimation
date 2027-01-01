@@ -2,8 +2,29 @@
 //  icons.tsx
 //  d-exclaimation
 //
-//  Small line icons for the project lists, drawn with the same pen as the page arrows
+//  Project characters and small line icons, drawn with the same pen as the page arrows
 //
+
+const projects = {
+  jet: ["/favicon.svg", "/talker-animated.svg"],
+  commander: ["/icon/commander.svg", "/icon/commander-animated.svg"],
+  boxed: ["/icon/boxed.svg", "/icon/boxed-animated.svg"],
+} as const;
+
+export type ProjectIconName = keyof typeof projects;
+
+export function ProjectIcon({ name, small = false }: { name: ProjectIconName; small?: boolean }) {
+  const [still, animated] = projects[name];
+  if (small) return <img src={still} alt="" draggable={false} width={24} height={24} className="size-6 shrink-0" />;
+
+  // The bouncing drawing has an 80-unit frame around the same 64 units of ink.
+  return (
+    <picture className="pointer-events-none flex size-[1em] shrink-0 items-center justify-center">
+      <source media="(prefers-reduced-motion: no-preference)" srcSet={animated} />
+      <img src={still} alt="" draggable={false} width={64} height={64} className="size-full max-w-none shrink-0 motion-safe:size-[125%]" />
+    </picture>
+  );
+}
 
 const paths = {
   dish: "M4 12a8 8 0 0 0 8.5 4.5L5.5 8A8 8 0 0 0 4 12ZM9 12l5-5M13 4l3 3",
@@ -19,7 +40,6 @@ const paths = {
   door: "M12 3H4v14h8M8 10h9M14 7l3 3-3 3",
   nut: "M10 2.5L16.5 6.25v7.5L10 17.5L3.5 13.75v-7.5ZM10 6.5L13 8.25v3.5L10 13.5L7 11.75v-3.5Z",
   camera: "M3 6h3l1.5-2h5L14 6h3v10H3ZM10 8.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5ZM6 8.5h0",
-  boxed: "M3.5 3.5h13v13h-13ZM3.5 11.5c2-1.5 4.5-1.5 6.5 0s4.5 1.5 6.5 0",
   car: "M4 10l1.5-5h9L16 10M3 10h14v5H3ZM5 15v2M15 15v2M6 12.5h.5M13.5 12.5h.5",
   tablet: "M4 3h12v14H4ZM7 6h6M7 9.5h4M10 14.5h0",
   code: "M7 6l-4 4 4 4M13 6l4 4-4 4",

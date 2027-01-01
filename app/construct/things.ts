@@ -7,7 +7,7 @@
 
 import { manifest, type Stories } from "@/(common)/manifest";
 import type { Drawing } from "./drawings";
-import type { IconName } from "./icons";
+import type { IconName, ProjectIconName } from "./icons";
 
 export type Destination = { label: string; href: string; external: boolean; icon?: IconName };
 
@@ -20,6 +20,8 @@ export type Thing = {
   /** The names its title cycles through. A lone one glitches in place. */
   titles: string[];
   drawing: Drawing;
+  /** Its own character, still in the list and moving beside the title. */
+  logo?: ProjectIconName;
   /** Small line icon beside its name in a grouped section. */
   icon?: IconName;
   /** The one line about it. */
@@ -48,6 +50,7 @@ const groups: Group[] = [
         key: "jet",
         titles: ["vincent", "talker", "d-exclaimation"],
         drawing: "jet",
+        logo: "jet",
         plain: true,
         line: "There's always one person already in the air while everyone else is still arguing about the jump.",
         links: [story("github", "code"), story("linkedin", "briefcase"), story("twitter", "x")],
@@ -100,7 +103,7 @@ const groups: Group[] = [
         key: "commander",
         titles: ["magic with agents"],
         drawing: "commander",
-        icon: "cards",
+        logo: "commander",
         line: "A table of AI agents playing Commander like they mean it.",
         links: [out("watch a turn", "play", "/magic/tithe-turn-8x.mp4")],
         note: "private, not public yet",
@@ -109,7 +112,7 @@ const groups: Group[] = [
         key: "boxed",
         titles: ["boxed in"],
         drawing: "boxed",
-        icon: "boxed",
+        logo: "boxed",
         line: "One room filling with water, one revolver on the table, and only one of you gets to leave.",
         links: [out("watch a round", "play", "/boxed/spellbook.mp4")],
         note: "internal test only",

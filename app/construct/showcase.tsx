@@ -15,7 +15,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { ready } from "./drawings";
 import type { Card } from "./engine";
-import Icon from "./icons";
+import Icon, { ProjectIcon } from "./icons";
 import { mountStage, type Stage } from "./stage";
 import Tarot, { printed, type Handle, type Scroll, type Spot, type Turn } from "./tarot";
 import { addressOf, firstAt, sectionOf, stops, whereIs } from "./things";
@@ -297,10 +297,14 @@ function Showcase() {
   // What's being looked at: a thing on the shelf, whatever's picked, a hovered card, or the section's own name
   const aimed = pointed === null || game ? undefined : shown?.parts?.[pointed];
   const section = sectionOf(at);
+  const hasProjectIcons = section && stops[at].some(({ logo }) => logo);
   const names = aimed
     ? [aimed.title]
     : (shown?.titles ?? (near === null ? (section ? [section] : stops[at].flatMap(({ titles }) => titles)) : stops[at][near].titles));
-  const title = "font-mono text-[8.6vw] leading-none font-bold tracking-tight wide:text-[clamp(40px,min(6.2vw,10vh),112px)]";
+  const title = tw(
+    hasProjectIcons && shown?.logo ? "text-[7.9vw]" : "text-[8.6vw]",
+    "font-mono leading-none font-bold tracking-tight wide:text-[clamp(40px,min(6.2vw,10vh),112px)]"
+  );
 
   return (
     <div
@@ -374,7 +378,8 @@ function Showcase() {
       <div ref={box} className="pointer-events-none absolute top-[5%] left-[4%] h-[46%] w-[92%] wide:top-[4%] wide:left-[24%] wide:h-[65%] wide:w-[72%]" />
 
       <div className="absolute inset-x-5 bottom-5 wide:inset-x-[4.5%] wide:bottom-[4%]">
-        <h1 className={title}>
+        <h1 className={tw(title, shown?.logo && "flex items-center gap-[0.16em]")}>
+          {shown?.logo && <ProjectIcon key={shown.logo} name={shown.logo} />}
           {reduced ? (
             names[0]
           ) : (
@@ -390,7 +395,13 @@ function Showcase() {
             />
           )}
         </h1>
-        <div className="relative mt-3 h-44 pr-12 wide:mt-3.5 wide:h-26 wide:pr-14">
+        {/* Keep the title and its icon below the cards on short phones. */}
+        <div
+          className={tw(
+            "relative mt-3 pr-12 wide:mt-3.5 wide:h-26 wide:pr-14",
+            hasProjectIcons ? "h-[clamp(7.5rem,35cqh-5.5rem,11rem)]" : "h-44"
+          )}
+        >
           {stops.map((stop, index) => {
             if (firstAt(index) !== null) return null;
             const open = index === at && picked === null;
@@ -400,8 +411,8 @@ function Showcase() {
                 hidden={!open}
                 className="absolute inset-0 flex flex-col items-start gap-y-2 transition-opacity delay-200 duration-300 starting:opacity-0"
               >
-                <ul className="-ml-2 flex flex-wrap gap-x-1 font-mono text-[13px]" onMouseLeave={() => setNear(null)}>
-                  {stop.map(({ key, titles, icon, drawing }, n) => (
+                <ul className="-mx-2 flex flex-wrap gap-x-1 font-mono text-[13px]" onMouseLeave={() => setNear(null)}>
+                  {stop.map(({ key, titles, icon, logo, drawing }, n) => (
                     <li
                       key={key}
                       onMouseEnter={() => {
@@ -426,7 +437,7 @@ function Showcase() {
                           data-selected={open && near === n}
                           className={tw("inline-flex items-center gap-1.5 px-2 py-1 data-[selected=true]:bg-[#141414] data-[selected=true]:text-[#f4f3ef]", inked)}
                         >
-                          {icon && <Icon name={icon} />}
+                          {logo ? <ProjectIcon name={logo} small /> : icon && <Icon name={icon} />}
                           {titles[0]}
                         </span>
                       </button>
