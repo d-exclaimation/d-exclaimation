@@ -89,7 +89,7 @@ const pages: Page[] = [
     titles: ["boxed in"],
     about:
       "A psychological puzzle about talking your way out alive. One room filling with water, one revolver on the table, and only one of you gets to leave. Everyone thinks they're all agents. One of them is you.",
-    links: [],
+    links: [{ label: "watch a round", href: "/boxed/spellbook.mp4", external: true }],
     note: "internal test only",
   },
   {
