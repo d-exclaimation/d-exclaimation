@@ -57,6 +57,19 @@ Use the real mascots, never humans. If the project has models or drawings of the
 - One funny piece of clothing each. They take everything seriously and don't know it's funny.
 - Use different mascots in a scene. If the same one is there twice, dress them differently.
 
+## Project icons
+
+The object is the character. [The talker.dev icon](https://www.talker.dev/favicon.svg) is a speech bubble in a flight helmet. Its tail is the jet exhaust.
+
+1. Pick one thing from the project you'd recognise in silhouette. Draw it in `#141414` on a transparent 64 × 64 SVG.
+2. Reuse the two white eyes from the `#eyes` path. Tilt them with the object. On a house they're the windows.
+3. Pick out the parts in white. Hatch the shadows. Keep colour in one place. On talker.dev the flame gets all the colour and no outline.
+4. Check it at 16 and 32 px on light and dark tabs. Drop the hatching. Keep the eyes apart. Add a thin white rim where the ink disappears.
+
+Use the still SVG for tabs. For [the animated one](https://www.talker.dev/talker-animated.svg), centre the same drawing in an 80 × 80 frame. Squash it over 100 ms and hold. When you let go, the jet fires, the cards fan out or the water sloshes. Let it bounce back to the starting pose.
+
+Use an `<img>` to loop it. Put the SVG inline in a button to press it. Keep it still when someone prefers reduced motion.
+
 ## Interface
 
 - Press the thing itself, like the card or the character. Add a button only when that doesn't work.
