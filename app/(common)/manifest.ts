@@ -101,8 +101,8 @@ export const manifest = {
       external: true,
     },
 
-    resume: {
-      href: "https://d-exclaimation.notion.site",
+    twitter: {
+      href: "https://x.com/dexclaimation",
       img: undefined,
       external: true,
     },

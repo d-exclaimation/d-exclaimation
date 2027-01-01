@@ -50,7 +50,7 @@ const groups: Group[] = [
         drawing: "jet",
         plain: true,
         line: "There's always one person already in the air while everyone else is still arguing about the jump.",
-        links: [story("github", "code"), story("linkedin", "briefcase"), story("resume", "page")],
+        links: [story("github", "code"), story("linkedin", "briefcase"), story("twitter", "x")],
       },
     ],
   },
