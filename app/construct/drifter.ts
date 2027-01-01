@@ -132,6 +132,9 @@ type Easel = { origin: Vec3; right: Vec3; up: Vec3; out: Vec3 };
 /** One of its pixels: how it's painted, and how far out of the page it goes from and to. */
 type Pixel = { paint: number; lo: number; hi: number };
 
+/** Lets the page draw a frame, between one big piece of this and the next. */
+const breath = () => new Promise((done) => setTimeout(done));
+
 export async function drifter(): Promise<Blueprint> {
   const [fight, sheet] = await Promise.all([
     fetch("/drifter/fight.json").then((r) => r.json() as Promise<Fight>),
@@ -145,6 +148,8 @@ export async function drifter(): Promise<Blueprint> {
   const context = canvas.getContext("2d")!;
   context.drawImage(sheet, 0, 0);
   const { data } = context.getImageData(0, 0, sheet.width, sheet.height);
+
+  await breath();
 
   const whole = new Mesh();
   let M = whole;
@@ -483,6 +488,8 @@ export async function drifter(): Promise<Blueprint> {
   };
   const worn = (a: Vec3, b: Vec3, from: number, to: number) => joint(add(a, scale(sub(b, a), from)), add(a, scale(sub(b, a), 1 - to)), 5.5);
 
+  await breath();
+
   // The forest: what's left of its paving, and grass over the rest of it
   ground("forest", FOREST, (u, v) => {
     const y = PLACES.forest.middle[1];
@@ -507,6 +514,8 @@ export async function drifter(): Promise<Blueprint> {
   });
   part(4.2, [0, 0, 0], { late: true, idle: (seconds) => ({ form: standing("forest", seconds - 0.1) * 1.02 }) });
   within("forest", () => plants.forEach((plant) => sketch(plant, facing(plant, 0.25), 10)));
+
+  await breath();
 
   // The street: its slabs, and the tram's tracks through them, two rails on their sleepers
   ground("street", STREET, (u, v, here) => {
@@ -680,8 +689,9 @@ export async function drifter(): Promise<Blueprint> {
   };
   // The first and the last of each are parts, for the sand to make and to take: him, whoever's with him, what they throw, and the ground if it moves
   const kinds = [[11, 13], [12], [0, 1, 2, 14], [3, 4, 5, 6], [7, 8, 9, 10]];
-  ORDER.forEach((_, moment) => {
+  for (const moment of ORDER.keys()) {
     for (const end of [false, true]) {
+      await breath();
       const stamps = film(moment, end ? long[moment] : 0);
       kinds.forEach((kind, n) => {
         const these = stamps.filter((stamp) => kind.includes(stamp.as) && stamp.form > 0.6);
@@ -692,11 +702,12 @@ export async function drifter(): Promise<Blueprint> {
         these.forEach(press);
       });
     }
-  });
+  }
   // Every shape there'll be, in the order they're needed
-  long.forEach((each, moment) => {
+  for (const [moment, each] of long.entries()) {
+    await breath();
     for (let t = 0; t <= each; t += 1 / RATE) film(moment, t);
-  });
+  }
 
   return {
     mesh: whole,

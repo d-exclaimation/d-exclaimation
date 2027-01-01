@@ -13,7 +13,21 @@ const paths = {
   rain: "M6 12a3.5 3.5 0 1 1 1-6.8A4.5 4.5 0 0 1 15.5 7a2.5 2.5 0 0 1-.5 5ZM7 15l-1 3M11 15l-1 3M15 15l-1 3",
   snake: "M3 16h9a3 3 0 0 0 0-6H8a3 3 0 0 1 0-6h9M17 4l-2 2M17 4l-2-2",
   cards: "M3 7h9v11H3ZM7 7V2h9v11h-4",
+  film: "M3 6h10v9H3ZM13 9l4-3v9l-4-3M6 6V3M10 6V3",
+  cabinet: "M5 2h10v16H5ZM7.5 4.5h5v4h-5ZM5 11h10M8 14h0M12 14h0",
+  down: "M5 8l5 5 5-5",
   door: "M12 3H4v14h8M8 10h9M14 7l3 3-3 3",
+  nut: "M10 2.5L16.5 6.25v7.5L10 17.5L3.5 13.75v-7.5ZM10 6.5L13 8.25v3.5L10 13.5L7 11.75v-3.5Z",
+  camera: "M3 6h3l1.5-2h5L14 6h3v10H3ZM10 8.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5ZM6 8.5h0",
+  boxed: "M3.5 3.5h13v13h-13ZM3.5 11.5c2-1.5 4.5-1.5 6.5 0s4.5 1.5 6.5 0",
+  car: "M4 10l1.5-5h9L16 10M3 10h14v5H3ZM5 15v2M15 15v2M6 12.5h.5M13.5 12.5h.5",
+  tablet: "M4 3h12v14H4ZM7 6h6M7 9.5h4M10 14.5h0",
+  code: "M7 6l-4 4 4 4M13 6l4 4-4 4",
+  briefcase: "M3 7h14v9H3ZM7 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3 11h14",
+  page: "M5 2.5h7l3 3v12H5ZM12 2.5v3h3M8 9.5h4M8 12.5h4",
+  globe: "M10 3a7 7 0 1 0 0 14a7 7 0 1 0 0-14ZM3 10h14M10 3c2.5 2.2 2.5 11.8 0 14M10 3c-2.5 2.2-2.5 11.8 0 14",
+  bolt: "M11 2.5L5 11h5l-1 6.5L15 9h-5Z",
+  play: "M6 4.5l10 5.5-10 5.5Z",
 } as const;
 
 export type IconName = keyof typeof paths;

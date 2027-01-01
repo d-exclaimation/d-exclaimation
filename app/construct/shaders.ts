@@ -271,7 +271,12 @@ void main() {
   color = mix(color, vec4(1.0), uWash);
 }`;
 
-// Sand: every grain belongs to a point on a part, and arrives there at the moment that point materialises
+/** How wide a card is for how tall, and the seconds it takes: to go as far from where it was picked as it's tall, for stragglers, and for a grain to get across. */
+export const CARD = { shape: 5 / 6, pour: 0.75, spill: 0.22, flight: 0.8 };
+const [CARD_SHAPE, POUR, SPILL, FLIGHT] = [CARD.shape, CARD.pour, CARD.spill, CARD.flight].map((n) => n.toFixed(3));
+
+// Sand: every grain belongs to a point on a part, and arrives there at the moment that point materialises.
+// It can come off a card first, and go back to one after
 export const SAND_VS = /* glsl */ `#version 300 es
 precision highp float;
 layout(location = 0) in vec4 aT;
@@ -285,13 +290,26 @@ uniform float uTime;
 uniform float uSize;
 uniform float uFlow;
 uniform vec3 uMid;
+// The card's corner, its top edge and its side, where on it was picked, the seconds since it started to go, and how far back to it everything is
+uniform vec2 uCard[3];
+uniform vec2 uPicked;
+uniform float uPoured;
+uniform float uBack;
+// What's drawn on it
+uniform sampler2D uFace;
+flat out vec3 vInk;
 ${NOISE}
 void main() {
+  vInk = vec3(${INK});
   int s = int(aT.w + 0.5);
   float f = uForm[s];
   gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   gl_PointSize = 0.0;
-  if (f <= 0.001 || aSeed.x > smoothstep(0.0, 0.3, f) * 1.02) return;
+  bool carded = uPoured >= 0.0;
+  if (!carded && (f <= 0.001 || aSeed.x > smoothstep(0.0, 0.3, f) * 1.02)) return;
+  vec2 on = fract(vec2(aSeed.x * 157.31 + aSeed.y * 13.7, aSeed.z * 311.7 + aSeed.x * 71.3));
+  float off = length((on - uPicked) * vec2(${CARD_SHAPE}, 1.0)) * ${POUR} + aSeed.y * ${SPILL};
+  if (carded && uPoured < off) return;
   vec3 b = aT.xyz;
   bool loose = aSeed.z < 0.11;
   float q;
@@ -316,11 +334,31 @@ void main() {
   c += (flow * 150.0 + fine * 34.0) * q * uFlow;
   c.x += (aSeed.x - 0.5) * q * 36.0 * uFlow;
   if (loose) c += (b - uMid) * uFree[s] * 0.2;
-  float bloom = smoothstep(0.0, 0.22, f);
+  float bloom = carded ? 1.0 : smoothstep(0.0, 0.22, f);
   c = mix(core + (aSeed - 0.5) * 40.0, c, bloom);
   c += uOff[s];
   gl_Position = uVP * vec4(c, 1.0);
-  gl_PointSize = uSize * (0.75 + aSeed.y * 0.6) * smoothstep(0.001, 0.03, f);
+  gl_PointSize = uSize * (0.75 + aSeed.y * 0.6) * (carded ? 1.0 : smoothstep(0.001, 0.03, f));
+  if (!carded) return;
+  float way = smoothstep(0.0, 1.0, (uPoured - off) / ${FLIGHT}) * (1.0 - smoothstep(aSeed.y * 0.35, 0.6 + aSeed.y * 0.4, uBack));
+  if (way >= 1.0) return;
+  // It comes off the card the colour of whatever it was there, and only then is it ink
+  vInk = mix(texture(uFace, on).rgb, vInk, smoothstep(0.04, 0.4, way));
+  // On the way it runs in ribbons, like ink let go in water
+  vec2 run = vec2(vnoise(vec3(on * 3.5, t * 2.0)), vnoise(vec3(on * 3.5 + 19.0, t * 2.0))) - 0.5;
+  vec2 from = uCard[0] + uCard[1] * on.x + uCard[2] * on.y;
+  vec2 at = mix(from, gl_Position.xy / gl_Position.w, way) + run * sin(way * 3.1416) * 0.55;
+  gl_Position = vec4(at * gl_Position.w, gl_Position.zw);
+}`;
+
+export const GRAIN_FS = /* glsl */ `#version 300 es
+precision mediump float;
+flat in highp vec3 vInk;
+out vec4 color;
+void main() {
+  vec2 d = gl_PointCoord - 0.5;
+  if (dot(d, d) > 0.25) discard;
+  color = vec4(vInk, 1.0);
 }`;
 
 // The same for one of a film's shapes, which takes its grains along wherever it goes and leaves the loose ones behind

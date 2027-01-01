@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* Wider than it is tall, with room for things side by side */
+@custom-variant wide (@media (min-width: 860px) and (min-aspect-ratio: 6/5));
+
 @custom-variant selected (&:is([data-selected="true"] *, .group:hover *, .group:focus-visible *));
 
 @theme inline {
@@ -19,9 +22,31 @@
   --animate-fade-in: fade-in 1s ease-in-out 1;
   --animate-appear: appear 0.6s ease-in-out 1;
   --animate-up-down: up-down 1s infinite;
+  --animate-afloat: afloat 3.4s ease-in-out infinite alternate;
+  --animate-arrive: arrive 1.15s cubic-bezier(0.16, 1, 0.3, 1) both;
+  --animate-depart: depart 0.7s cubic-bezier(0.5, 0, 0.9, 0.5) both;
   --animate-cannon-right: cannon-right 2100ms linear infinite;
   --animate-cannon-left: cannon-left 2100ms linear infinite;
 
+  @keyframes afloat {
+    from {
+      translate: 0 1.1%;
+    }
+    to {
+      translate: 0 -1.1%;
+    }
+  }
+  /* (however far off it is, which is further for what's nearer) */
+  @keyframes arrive {
+    from {
+      translate: 0 var(--off);
+    }
+  }
+  @keyframes depart {
+    to {
+      translate: 0 var(--off);
+    }
+  }
   @keyframes handdrawn {
     to {
       stroke-dashoffset: 0;

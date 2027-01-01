@@ -4,358 +4,533 @@
 //  showcase.tsx
 //  d-exclaimation
 //
-//  Constructs on pages side by side: swipe between them, or step through them from the name at the bottom, and only the page you land on builds
+//  A stop at a time, scrolled between: its cards standing on the page, whichever's picked gone to ink and built again in the main spot, and a title that says what's being looked at
 //
 
-import { manifest, type Stories } from "@/(common)/manifest";
 import { tw } from "@/(common)/tailwind";
 import Link from "@/(components)/link";
 import Scrambled from "@/(components)/scrambled";
 import { useReducedMotion } from "@react-spring/web";
-import { useCallback, useEffect, useRef, useState } from "react";
-import Arrow from "./arrow";
-import Construct, { STAGE, type Name } from "./construct";
-import Icon, { type IconName } from "./icons";
-import Selection from "./selection";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { ready } from "./drawings";
+import type { Card } from "./engine";
+import Icon from "./icons";
+import { mountStage, type Stage } from "./stage";
+import Tarot, { printed, type Handle, type Scroll, type Spot, type Turn } from "./tarot";
+import { addressOf, firstAt, sectionOf, stops, whereIs } from "./things";
 
-type Destination = {
-  label: string;
-  href: string;
-  external: boolean;
-  icon?: IconName;
-  /** Puts a game on the arcade cabinet, rather than going anywhere. */
-  play?: boolean;
-};
-
-type Page = {
-  name: Name;
-  /** The names the title cycles through. A lone one glitches in place. */
-  titles: string[];
-  about: string;
-  links: Destination[];
-  /** A plain word beside the links, for what they don't say. */
-  note?: string;
-  /** Lists the links one per line, for ones too long to share a row. */
-  stacked?: boolean;
-};
-
-const story = (label: keyof Stories): Destination => ({ label, ...manifest.stories[label] });
-
-const pages: Page[] = [
-  {
-    name: "jet",
-    titles: ["vincent", "talker", "d-exclaimation"],
-    about:
-      "There's always one person already in the air while everyone else is still arguing about the jump. From the ground it looks like a stupid idea. Maybe it's brave, nobody really knows until it lands. Every good thing that ever existed looked like a bad idea for a long time, until it wasn't. It's just a matter of whether they fall or fly.",
-    links: [story("github"), story("linkedin"), story("resume")],
-  },
-  {
-    name: "repair",
-    titles: ["partly"],
-    about:
-      "We became extraordinary at building things, but we haven't done that with repair. Almost everything about a modern car is engineered, except what happens when it breaks. Then it's back to guesswork, phone calls and whoever remembers how it came apart last time. There's no good reason repair can't be extraordinary too.",
-    stacked: true,
-    links: [
-      { label: "partly.com/us/repair", href: "https://www.partly.com/us/repair", external: true },
-      { label: "partly.com/nz/repair", href: "https://www.partly.com/nz/repair", external: true },
-      { label: "partly.com/uk/repair", href: "https://www.partly.com/uk/repair", external: true },
-    ],
-  },
-  {
-    name: "capture",
-    titles: ["partly capture"],
-    about:
-      "Making repair extraordinary is a big job, so it starts right next to the damage. That means a quick look, a walk back to the desk and a lot of typing. It doesn't have to be that hard. All of it could happen right there next to the car, in the palm of your hand.",
-    links: [{ label: "capture.partly.com", href: "https://capture.partly.com", external: true }],
-  },
-  {
-    name: "drifter",
-    titles: ["drifter"],
-    about:
-      "A magic storm stands over a dead city, and something at its heart keeps it growing. The deeper a drifter fights his way in, the bigger the monsters get and the less the world makes sense.",
-    links: [{ label: "drifter.talker.dev", href: "https://drifter.talker.dev", external: true }],
-    note: "work in progress (demo available)",
-  },
-  {
-    name: "commander",
-    titles: ["magic with agents"],
-    about:
-      "A table of AI agents playing Commander like they mean it. They make deals, plead for one more turn and break their promises the turn after.",
-    links: [{ label: "watch a turn", href: "/magic/tithe-turn-8x.mp4", external: true }],
-    note: "private, not public yet",
-  },
-  {
-    name: "boxed",
-    titles: ["boxed in"],
-    about:
-      "A psychological puzzle about talking your way out alive. One room filling with water, one revolver on the table, and only one of you gets to leave. Everyone thinks they're all agents. One of them is you.",
-    links: [{ label: "watch a round", href: "/boxed/spellbook.mp4", external: true }],
-    note: "internal test only",
-  },
-  {
-    name: "bodyshop",
-    titles: ["vroomline"],
-    about:
-      "Run a body shop for a day. Write the estimates, fight the insurers and try to stop the crew punching each other.",
-    links: [{ label: "bodyshop.talker.dev", href: "https://bodyshop.talker.dev", external: true }],
-  },
-  {
-    name: "exploded",
-    titles: ["exploded view"],
-    about:
-      "Two idiots share one magic tablet that can build anything, so most of the game is throwing it at each other.",
-    links: [{ label: "epc.talker.dev", href: "https://epc.talker.dev", external: true }],
-  },
-  {
-    name: "mirage",
-    titles: ["mirage ai"],
-    about:
-      "Give it a sentence and it makes you a short video. We pointed some very serious AI at a very unserious problem: memes.",
-    links: [{ label: "mirageai.xyz", href: "https://mirageai.xyz", external: true }],
-  },
-  {
-    name: "shelf",
-    titles: ["more projects"],
-    about: "Smaller things, built for fun.",
-    stacked: true,
-    links: [
-      { label: "pioneer", href: "https://github.com/d-exclaimation/pioneer", external: true, icon: "dish" },
-      { label: "spotlight", href: "https://spotlight.d-exclaimation.me", external: true, icon: "spotlight" },
-      { label: "pixle", href: "https://pixle.d-exclaimation.me", external: true, icon: "photo" },
-      { label: "seraph", href: "https://github.com/d-exclaimation/seraph", external: true, icon: "wing" },
-      { label: "downpour", href: "https://downpour.talker.dev", external: true, icon: "rain" },
-    ],
-  },
-  {
-    name: "arcade",
-    titles: ["arcade"],
-    about: "Little games, for when you should be working.",
-    stacked: true,
-    links: [
-      { label: "snake", href: "#snake", external: false, icon: "snake", play: true },
-      { label: "memory", href: "#memory", external: false, icon: "cards", play: true },
-      { label: "escape the 404", href: "https://spotlight.d-exclaimation.me/404", external: true, icon: "door" },
-    ],
-  },
-];
-/** Milliseconds in, once the intro has finished, that the remaining pages load one at a time. */
-const LOADS = [4600, 5400, 6200, 7000, 7800, 8600, 9400, 10200, 11000];
-/** Milliseconds without scrolling before the pager counts as having landed. */
-const LANDED = 120;
-/** Milliseconds the title holds still between glitches. */
+/** Milliseconds the title holds still between glitches, and between each letter of one. */
 const REST = 6000;
-/** The pages each key moves by. */
-const KEYS: Record<string, number> = { arrowleft: -1, a: -1, arrowright: 1, d: 1 };
-/** How far the wheel has to travel in one go to turn the page: a real swipe, or four notches of a mouse wheel. */
-const WHEEL_REACH = 400;
-/** Milliseconds without the wheel that end a go, which a trackpad's momentum never leaves. */
-const WHEEL_QUIET = 300;
-/** Milliseconds a page holds the wheel off for, so it gets taken in before it can be left. */
-const WHEEL_REST = 3000;
+const SPEED = 16;
+/** The way each key goes. */
+const KEYS: Record<string, number> = { arrowleft: -1, arrowup: -1, a: -1, arrowright: 1, arrowdown: 1, d: 1 };
+/** How far the wheel has to travel to set the page going: a notch of a mouse wheel, or a nudge on a trackpad. */
+const WHEEL_REACH = 90;
+/** Milliseconds without the wheel that end a go, and how much harder than it was going it has to be pushed to be another one. */
+const WHEEL_QUIET = 140;
+const WHEEL_PUSH = 1.7;
+/** Milliseconds the page takes to get somewhere, and how many of them can't be scrolled through. */
+const TRAVEL = 900;
+const WHEEL_BUSY = 500;
+/** How far a finger has to slide to do the same. */
+const SWIPE = 50;
+/** Milliseconds a card's looked at before it picks itself when it was asked for directly. */
+const ASKED = 1200;
+
+/** Has the address say what's on the page. */
+function address(at: number, picked: number | null, kept = false) {
+  const url = location.pathname + location.search + addressOf(at, picked);
+  if (kept) history.pushState(null, "", url);
+  else history.replaceState(null, "", url);
+}
+
+/** What's on the page: a stop, which of its things has been picked, where each card stands, and which way the page came. */
+type Hand = { at: number; picked: number | null; cards: { spot: Spot; turn: Turn }[]; scroll: Scroll };
+
+/** Where a card stands. They're all alike until one's picked, and then each has its own place down the side to wait in. */
+function place(count: number, n: number, picked: number | null): Spot {
+  if (picked === null || picked === n) {
+    if (count === 1) return { wide: [64, 37, 1.08], tall: [56, 34, 1.3] };
+    const along = n / (count - 1);
+    return { wide: [38 + 38 * along, n % 2 ? 36 : 33, 2.3 / Math.max(2.3, count)], tall: [30 + 38 * along, 24 + 21 * along, 2 / count] };
+  }
+  const size = Math.min(0.46, 1 / count);
+  return { wide: [11, 6 + (62 * (n + 0.5)) / count, size], tall: [14 + 22 * n, 59, 0.38] };
+}
+
+const deal = (at: number, way: number): Hand => ({
+  at,
+  picked: firstAt(at),
+  cards: firstAt(at) !== null ? [] : stops[at].map((_, n, { length }) => ({ spot: place(length, n, null), turn: { there: true } })),
+  scroll: { way, gone: false },
+});
+
+const inked = "group-hover:bg-[#141414] group-hover:text-[#f4f3ef] group-focus-visible:bg-[#141414] group-focus-visible:text-[#f4f3ef]";
 
 function Showcase() {
-  const pager = useRef<HTMLDivElement>(null);
   const reduced = !!useReducedMotion();
-  const [active, setActive] = useState(0);
-  // The page on show, which only changes once a slide has finished, so nothing plays in passing
-  const [live, setLive] = useState(0);
-  const landing = useRef<ReturnType<typeof setTimeout>>(undefined);
-  // A click names its page straight away, so the scroll catching up mustn't name the ones behind it
-  const steered = useRef(false);
-  // Pages load in the quiet after the intro, or sooner if they are reached first
-  const [loaded, setLoaded] = useState(1);
-  // Which link is being pointed at, for a construct with a thing to match it
-  const [picked, setPicked] = useState<number | null>(null);
-  // Which game the arcade cabinet is showing, if any
-  const [playing, setPlaying] = useState<number | null>(null);
-  // How far this go of the wheel has come, and whether it has already had its one page
-  const wheel = useRef({ travel: 0, at: 0, spent: false, restUntil: 0 });
-  // Only one construct ever draws, so there's one canvas, sat over whichever page is on show
-  const [canvas, setCanvas] = useState<HTMLCanvasElement | null>(null);
-  const { titles } = pages[active];
+  const page = useRef<HTMLDivElement>(null);
+  const canvases = useRef<HTMLCanvasElement[]>([]);
+  const box = useRef<HTMLDivElement>(null);
+  const stage = useRef<Stage>(null);
+  const handles = useRef(new Map<string, Handle>());
 
-  useEffect(() => {
-    const timers = LOADS.map((delay, n) => setTimeout(() => setLoaded((was) => Math.max(was, n + 2)), delay));
-    return () => timers.forEach(clearTimeout);
+  const [hand, setHand] = useState<Hand>(() => deal(0, 0));
+  const [old, setOld] = useState<Hand | null>(null);
+  const held = useRef(hand);
+  const timers = useRef<{ old?: ReturnType<typeof setTimeout>; pick?: ReturnType<typeof setTimeout>; turn: number }>({ turn: 0 });
+  // Which part of what's been picked is picked itself, and which is being pointed at
+  const [part, setPart] = useState<number | null>(null);
+  const [pointed, setPointed] = useState<number | null>(null);
+  const { at, picked } = hand;
+  const shown = picked === null ? null : stops[at][picked];
+  const game = shown?.key === "arcade";
+  // The card that's being pointed at
+  const [near, setNear] = useState<number | null>(null);
+
+  const lay = useCallback((next: Hand) => {
+    held.current = next;
+    setHand(next);
+    setPart(null);
+    setPointed(null);
+    setNear(null);
   }, []);
 
-  // An address can land straight on a page
-  useEffect(() => {
-    const index = pages.findIndex(({ name }) => `#${name}` === location.hash);
-    if (index < 1 || !pager.current) return;
-    setActive(index);
-    setLive(index);
-    setLoaded((was) => Math.max(was, index));
-    pager.current.scrollTo({ left: index * pager.current.clientWidth, behavior: "auto" });
+  /** Where a card is on the page, for the ink to come off or go back to. */
+  const lies = useCallback((at: number, n: number): Card | undefined => {
+    const card = handles.current.get(stops[at][n].key)?.lies();
+    if (!card) return;
+    const { left, top } = page.current!.getBoundingClientRect();
+    return { ...card, corner: [card.corner[0] - left, card.corner[1] - top] };
   }, []);
 
-  // Walking away from the cabinet leaves the game behind
-  useEffect(() => {
-    if (pages[active].name !== "arcade") setPlaying(null);
-  }, [active]);
-
-  const onScroll = useCallback(() => {
-    if (!pager.current) return;
-    const at = pager.current.scrollLeft / pager.current.clientWidth;
-    if (!steered.current) setActive(Math.round(at));
-    setLoaded((was) => Math.max(was, Math.ceil(at)));
-    clearTimeout(landing.current);
-    landing.current = setTimeout(() => {
-      steered.current = false;
-      setActive(Math.round(at));
-      setLive(Math.round(at));
-    }, LANDED);
-  }, []);
-
-  const go = useCallback(
-    (index: number) => {
-      if (!pager.current || index < 0 || index >= pages.length) return;
-      steered.current = true;
-      setActive(index);
-      setLoaded((was) => Math.max(was, index));
-      pager.current.scrollTo({ left: index * pager.current.clientWidth, behavior: reduced ? "auto" : "smooth" });
+  /** Picks a card where it's been touched, or none of them. Whatever was picked before goes back to being one. */
+  const pick = useCallback(
+    async (n: number | null, touched: [number, number] = [0.5, 0.5]) => {
+      clearTimeout(timers.current.pick);
+      const turn = ++timers.current.turn;
+      const { at } = held.current;
+      if (n === held.current.picked) return;
+      if (n !== null) await ready(stops[at][n].drawing).catch(() => null);
+      if (turn !== timers.current.turn) return;
+      const { picked: was, cards } = held.current;
+      const from = n === null ? undefined : lies(at, n);
+      flushSync(() =>
+        lay({
+          ...held.current,
+          picked: n,
+          cards: cards.map(({ spot, turn }, i) => {
+            if (i === n) return { spot, turn: { there: false, from: touched } };
+            return { spot: place(cards.length, i, n), turn: i === was ? { there: true, wait: 0.4, takes: 0.4 } : turn };
+          }),
+        })
+      );
+      const home = was === null ? undefined : lies(at, was);
+      if (n === null) stage.current?.clear(home);
+      else stage.current?.show(stops[at][n].drawing, from && { ...from, picked: touched }, home);
     },
-    [reduced]
+    [lay, lies]
   );
+
+  /** Scrolls the page on to another stop. One of its things can be asked for, and a card on its own doesn't need to be. */
+  const go = useCallback(
+    (to: number, asked: number | null) => {
+      const { at, cards } = held.current;
+      const way = Math.sign(to - at);
+      clearTimeout(timers.current.pick);
+      timers.current.turn++;
+      if (way) {
+        clearTimeout(timers.current.old);
+        setOld({ at, picked: null, cards, scroll: { way, gone: true } });
+        timers.current.old = setTimeout(() => setOld(null), TRAVEL);
+        stage.current?.scroll(way);
+      }
+      const plain = firstAt(to) === null ? null : (asked ?? 0);
+      lay({ ...deal(to, way), picked: plain });
+      if (plain !== null) return stage.current?.show(stops[to][plain].drawing);
+      stage.current?.clear();
+      if (asked !== null) timers.current.pick = setTimeout(() => void pick(asked), ASKED);
+    },
+    [lay, pick]
+  );
+
+  /** On to the next stop or back to the last, with the address following. Something opened from among others goes back to them first. */
+  const step = useCallback(
+    (by: number) => {
+      const { at, picked } = held.current;
+      if (firstAt(at) !== null && picked) {
+        if (by > 0) return;
+        void pick(0);
+        address(at, 0);
+      } else if (stops[at + by]) {
+        go(at + by, null);
+        address(at + by, firstAt(at + by));
+      }
+    },
+    [go, pick]
+  );
+
+  /** Back to how the stop was when it was landed on. */
+  const back = useCallback(() => {
+    const { at, picked } = held.current;
+    const was = firstAt(at);
+    if (picked === was) return;
+    void pick(was);
+    address(at, was);
+  }, [pick]);
+
+  useEffect(() => {
+    const land = () => {
+      const { at, picked } = whereIs(location.hash.slice(1));
+      if (landed && at === held.current.at) void pick(picked);
+      else go(at, picked);
+      landed = true;
+    };
+    let landed = false;
+    stage.current = mountStage(canvases.current, () => {
+      const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = box.current!;
+      return [offsetLeft, offsetTop, offsetWidth, offsetHeight];
+    });
+    land();
+    window.addEventListener("popstate", land);
+    const { current: waiting } = timers;
+    return () => {
+      window.removeEventListener("popstate", land);
+      clearTimeout(waiting.old);
+      clearTimeout(waiting.pick);
+      waiting.turn++;
+      stage.current?.destroy();
+      stage.current = null;
+    };
+  }, [go, pick]);
+
+  // The next stop's cards are drawn while this one's being looked at, or what's there is worked out if it has none
+  useEffect(() => {
+    const soon = setTimeout(() => {
+      const next = stops[at + 1] ?? [];
+      if (!next.length) return;
+      if (firstAt(at + 1) !== null) void ready(next[0].drawing).catch(() => null);
+      else next.forEach((thing) => void printed(thing).catch(() => null));
+    }, 1500);
+    return () => clearTimeout(soon);
+  }, [at]);
+
+  // Pointing at something on the shelf brings it out, but a game waits to be picked
+  const brought = game ? part : pointed;
+  useEffect(() => {
+    stage.current?.pick(brought ?? -1);
+  }, [shown, brought]);
 
   useEffect(() => {
     function onKeydown(e: KeyboardEvent) {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === "Escape") {
+        if (part !== null) setPart(null);
+        else back();
+        return;
+      }
       const by = KEYS[e.key.toLowerCase()];
       if (!by) return;
       e.preventDefault();
-      go(active + by);
+      step(by);
     }
     window.addEventListener("keydown", onKeydown);
     return () => window.removeEventListener("keydown", onKeydown);
-  }, [active, go]);
+  }, [part, step, back]);
 
-  // Every page gets its moment, however it was reached and from when it lands
+  // One go of the wheel is one step, however far it rolls on by itself, and a game isn't left by accident
+  const wheel = useRef({ travel: 0, at: 0, size: 0, spent: false, busy: 0 });
   useEffect(() => {
-    wheel.current.restUntil = performance.now() + WHEEL_REST;
-  }, [active, live]);
-
+    wheel.current.busy = performance.now() + WHEEL_BUSY;
+  }, [at]);
   useEffect(() => {
     function onWheel(e: WheelEvent) {
-      // Pinches and sideways swipes aren't asking for this, and a game shouldn't be left by accident
-      if (e.ctrlKey || playing !== null || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+      if (e.ctrlKey || part !== null) return;
       const turn = wheel.current;
-      // A go that starts while the page is resting doesn't count, even if it carries on past the rest
-      if (e.timeStamp - turn.at > WHEEL_QUIET) {
+      const by = (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * (e.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? 1 : 33);
+      const size = Math.abs(by);
+      const busy = e.timeStamp < turn.busy;
+      // (left alone it only ever slows down, so anything harder is a hand)
+      if (e.timeStamp - turn.at > WHEEL_QUIET || (turn.spent && !busy && size > turn.size * WHEEL_PUSH + 4)) {
         turn.travel = 0;
-        turn.spent = e.timeStamp < turn.restUntil;
+        turn.spent = busy;
       }
       turn.at = e.timeStamp;
+      turn.size = size;
       if (turn.spent) return;
-      const by = e.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? e.deltaY : e.deltaY * 33;
       turn.travel = by * turn.travel < 0 ? by : turn.travel + by;
-      const to = active + Math.sign(turn.travel);
-      if (Math.abs(turn.travel) < WHEEL_REACH || !pages[to]) return;
+      if (Math.abs(turn.travel) < WHEEL_REACH) return;
       turn.spent = true;
-      go(to);
+      step(Math.sign(turn.travel));
     }
     window.addEventListener("wheel", onWheel, { passive: true });
     return () => window.removeEventListener("wheel", onWheel);
-  }, [active, go, playing]);
+  }, [part, step]);
+
+  // A touch on the cabinet's own buttons is only for them
+  const finger = useRef<{ from: [number, number] | null; held: boolean }>({ from: null, held: false });
+  useEffect(() => {
+    const on = page.current!;
+    const touch = (e: TouchEvent) => {
+      if (finger.current.held) e.preventDefault();
+    };
+    on.addEventListener("touchstart", touch, { passive: false });
+    return () => on.removeEventListener("touchstart", touch);
+  }, []);
+
+  const choose = (index: number) => {
+    const { href, opens } = shown!.parts![index];
+    if (opens) {
+      const inside = stops[at].findIndex(({ key }) => key === opens);
+      void pick(inside);
+      address(at, inside, true);
+    } else if (href) window.open(href, "_blank", "noopener");
+    else setPart(part === index ? null : index);
+  };
+  const onWords = (e: React.SyntheticEvent) => !!(e.target as Element).closest("a, button, p, h1, ul");
+  const under = (e: React.MouseEvent) => {
+    const found = shown?.parts && !game && !onWords(e) ? (stage.current?.find(e.clientX, e.clientY) ?? -1) : -1;
+    return found < 0 ? null : found;
+  };
+
+  // What's being looked at: a thing on the shelf, whatever's picked, a hovered card, or the section's own name
+  const aimed = pointed === null || game ? undefined : shown?.parts?.[pointed];
+  const section = sectionOf(at);
+  const names = aimed
+    ? [aimed.title]
+    : (shown?.titles ?? (near === null ? (section ? [section] : stops[at].flatMap(({ titles }) => titles)) : stops[at][near].titles));
+  const title = "font-mono text-[8.6vw] leading-none font-bold tracking-tight wide:text-[clamp(40px,min(6.2vw,10vh),112px)]";
 
   return (
-    <div className="fixed inset-0 z-20" style={{ background: "#f4f3ef" }}>
-      <div
-        ref={pager}
-        onScroll={onScroll}
-        className="relative flex h-full snap-x snap-mandatory overflow-x-auto overflow-y-hidden"
-        style={{ scrollbarWidth: "none" }}
-      >
+    <div
+      ref={page}
+      className={tw("fixed inset-0 z-20 touch-pinch-zoom overflow-hidden bg-[#f4f3ef] text-[#141414] select-none [container-type:size]", pointed !== null && "cursor-pointer")}
+      onPointerDown={(e) => {
+        const held = !onWords(e) && !!stage.current?.press(e.clientX, e.clientY);
+        finger.current = { held, from: !held && part === null && e.pointerType === "touch" ? [e.clientX, e.clientY] : null };
+      }}
+      onPointerUp={(e) => {
+        const { from } = finger.current;
+        if (!from) return;
+        const [x, y] = [e.clientX - from[0], e.clientY - from[1]];
+        const by = Math.abs(x) > Math.abs(y) ? x : y;
+        if (Math.abs(by) > SWIPE) step(-Math.sign(by));
+      }}
+      onPointerMove={(e) => {
+        if (e.pointerType !== "touch" && !(e.target as Element).closest("li")) setPointed(under(e));
+      }}
+      onClick={(e) => {
+        const found = under(e);
+        if (found !== null) choose(found);
+        else if (part === null && !finger.current.held && !onWords(e)) back();
+      }}
+    >
+      {[old, hand].map(
+        (dealt) =>
+          dealt && (
+            <Fragment key={dealt.at}>
+              {dealt.cards.map(({ spot, turn }, n) => {
+                const thing = stops[dealt.at][n];
+                return (
+                  <Tarot
+                    key={thing.key}
+                    ref={(handle) => {
+                      if (handle) handles.current.set(thing.key, handle);
+                      else handles.current.delete(thing.key);
+                    }}
+                    thing={thing}
+                    spot={spot}
+                    turn={turn}
+                    scroll={dealt.scroll}
+                    near={n}
+                    pointed={dealt === hand && picked === null && near === n}
+                    reduced={reduced}
+                    onPoint={() => {
+                      setNear(n);
+                      void ready(thing.drawing).catch(() => null);
+                    }}
+                    onLeave={() => setNear(null)}
+                    onPick={(touched) => {
+                      void pick(n, touched);
+                      address(dealt.at, n);
+                    }}
+                  />
+                );
+              })}
+            </Fragment>
+          )
+      )}
+
+      {[0, 1].map((n) => (
         <canvas
-          ref={setCanvas}
-          className="pointer-events-none absolute top-0 block h-full w-full"
-          style={{ left: `${live * 100}%` }}
+          key={n}
+          ref={(canvas) => {
+            if (canvas) canvases.current[n] = canvas;
+          }}
+          className="pointer-events-none absolute inset-0 block h-full w-full"
         />
-        {pages.map(({ name, about, links, stacked, note }, index) => (
-          <section
-            key={name}
-            className="relative grid h-full w-full shrink-0 snap-center snap-always grid-rows-[minmax(0,1fr)_auto] pb-24 md:grid-cols-[43%_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)]"
-          >
-            {index <= loaded && (
-              <Construct
-                canvas={canvas}
-                name={name}
-                live={index === live}
-                picked={name === "arcade" ? playing : index === active ? picked : null}
-                className={STAGE}
-              />
-            )}
-            <div
-              inert={index !== active}
-              className="relative z-10 row-start-2 px-6 pb-6 text-[#141414] md:col-start-1 md:row-start-1 md:self-center md:pr-[3vw] md:pb-0 md:pl-[6vw]"
-            >
-              <p className="max-w-md md:text-lg">{about}</p>
-              <div className={tw("mt-3 -ml-3 flex flex-wrap gap-y-1 md:mt-5", stacked && "flex-col items-start")}>
-                {links.map(({ label, href, external, icon, play }, n) => {
-                  const face = (
-                    <Selection selected={play && playing === n}>
-                      <span className="inline-flex items-center gap-2">
-                        {icon && <Icon name={icon} />}
-                        <span>
-                          <span className="underline decoration-black/30 underline-offset-4 group-hover:no-underline group-focus-visible:no-underline">
-                            {label}
-                          </span>
-                          {external && <span aria-hidden> ↗</span>}
-                        </span>
-                      </span>
-                    </Selection>
-                  );
-                  return (
-                    <div
-                      key={href}
-                      onMouseEnter={() => setPicked(n)}
-                      onMouseLeave={() => setPicked(null)}
-                      onFocus={() => setPicked(n)}
-                      onBlur={() => setPicked(null)}
-                    >
-                      {play ? (
-                        <button
-                          type="button"
-                          aria-pressed={playing === n}
-                          className="group focus-visible:outline-hidden"
-                          onClick={() => setPlaying(playing === n ? null : n)}
-                        >
-                          {face}
-                        </button>
-                      ) : (
-                        <Link className="group focus-visible:outline-hidden" href={href} external={external}>
-                          {face}
-                        </Link>
-                      )}
-                    </div>
-                  );
-                })}
-                {note && <span className="px-3 py-1 text-neutral-500">{note}</span>}
-              </div>
-            </div>
-          </section>
-        ))}
-      </div>
-      <nav className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-center justify-center pb-6 font-mono text-[28px] font-bold text-[#141414] md:pb-8 md:text-5xl">
-        <Arrow direction="previous" disabled={active === 0} onClick={() => go(active - 1)} />
-        <div className="flex w-[18ch] justify-center">
+      ))}
+      <div ref={box} className="pointer-events-none absolute top-[5%] left-[4%] h-[46%] w-[92%] wide:top-[4%] wide:left-[24%] wide:h-[65%] wide:w-[72%]" />
+
+      <div className="absolute inset-x-5 bottom-5 wide:inset-x-[4.5%] wide:bottom-[4%]">
+        <h1 className={title}>
           {reduced ? (
-            titles[0]
+            names[0]
           ) : (
             <Scrambled
-              label={titles[0]}
-              className="text-[28px] font-bold md:text-5xl"
+              label={names[0]}
+              className={title}
               color={{ normal: "text-neutral-900", dud: "data-[dud=true]:text-neutral-300" }}
               align="items-start"
-              justify="justify-center"
-              phrases={titles}
-              speed={25}
+              justify="justify-start"
+              phrases={names}
+              speed={SPEED}
               delay={REST}
             />
           )}
+        </h1>
+        <div className="relative mt-3 h-44 pr-12 wide:mt-3.5 wide:h-26 wide:pr-14">
+          {stops.map((stop, index) => {
+            if (firstAt(index) !== null) return null;
+            const open = index === at && picked === null;
+            return (
+              <div
+                key={`section-${index}`}
+                hidden={!open}
+                className="absolute inset-0 flex flex-col items-start gap-y-2 transition-opacity delay-200 duration-300 starting:opacity-0"
+              >
+                <ul className="-ml-2 flex flex-wrap gap-x-1 font-mono text-[13px]" onMouseLeave={() => setNear(null)}>
+                  {stop.map(({ key, titles, icon, drawing }, n) => (
+                    <li
+                      key={key}
+                      onMouseEnter={() => {
+                        setNear(n);
+                        void ready(drawing).catch(() => null);
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onFocus={() => {
+                          setNear(n);
+                          void ready(drawing).catch(() => null);
+                        }}
+                        onBlur={() => setNear(null)}
+                        onClick={() => {
+                          void pick(n, [0.5, 0.5]);
+                          address(index, n);
+                        }}
+                        className="group cursor-pointer focus-visible:outline-hidden"
+                      >
+                        <span
+                          data-selected={open && near === n}
+                          className={tw("inline-flex items-center gap-1.5 px-2 py-1 data-[selected=true]:bg-[#141414] data-[selected=true]:text-[#f4f3ef]", inked)}
+                        >
+                          {icon && <Icon name={icon} />}
+                          {titles[0]}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {open && near !== null && (
+                  <p className="max-w-[38rem] text-pretty text-[15px] leading-snug wide:text-[clamp(15px,1.2vw,19px)] wide:leading-normal">{stop[near].line}</p>
+                )}
+              </div>
+            );
+          })}
+          {stops.flatMap((stop, index) =>
+            stop.map(({ key, line, links, note, parts }, n) => {
+              const on = index === at && n === picked;
+              return (
+                <div
+                  key={key}
+                  hidden={!on}
+                  className="absolute inset-0 flex flex-col items-start gap-y-2 transition-opacity delay-200 duration-300 starting:opacity-0"
+                >
+                  <p
+                    className={tw(
+                      "max-w-[38rem] text-pretty text-[15px] leading-snug wide:text-[clamp(15px,1.2vw,19px)] wide:leading-normal",
+                      parts?.some((item) => item.line) && "wide:min-h-[2.8em]"
+                    )}
+                  >
+                    {(on && aimed?.line) || line}
+                  </p>
+                  {parts && (
+                    <ul className="-ml-2 flex flex-wrap gap-x-1 font-mono text-[13px]" onMouseLeave={() => setPointed(null)}>
+                      {parts.map(({ title, icon, href, opens }, p) => {
+                        const face = (
+                          <span
+                            data-selected={on && (part === p || pointed === p)}
+                            className={tw("inline-flex items-center gap-1.5 px-2 py-1 data-[selected=true]:bg-[#141414] data-[selected=true]:text-[#f4f3ef]", inked)}
+                          >
+                            <Icon name={icon} />
+                            {title}
+                            {href && <span aria-hidden>↗</span>}
+                          </span>
+                        );
+                        return (
+                          <li key={title} onMouseEnter={() => setPointed(p)}>
+                            {href ? (
+                              <Link className="group focus-visible:outline-hidden" href={href} external>
+                                {face}
+                              </Link>
+                            ) : (
+                              <button
+                                type="button"
+                                aria-pressed={opens ? undefined : part === p}
+                                className="group cursor-pointer focus-visible:outline-hidden"
+                                onClick={() => choose(p)}
+                              >
+                                {face}
+                              </button>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                  {(links || note) && on && (
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[13px]">
+                      {links && (
+                        <ul className="-ml-2 flex flex-wrap gap-x-1">
+                          {links.map(({ label, href, external, icon }) => (
+                            <li key={href}>
+                              <Link className="group focus-visible:outline-hidden" href={href} external={external}>
+                                <span className={tw("inline-flex items-center gap-1.5 px-2 py-1", inked)}>
+                                  {icon && <Icon name={icon} />}
+                                  {label}
+                                  {external && <span aria-hidden>↗</span>}
+                                </span>
+                              </Link>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      {note && <span className="text-neutral-500">{note}</span>}
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
         </div>
-        <Arrow direction="next" disabled={active === pages.length - 1} onClick={() => go(active + 1)} />
-      </nav>
+      </div>
+
+      {/* Says there's more further down, for as long as there is */}
+      {stops[at + 1] && (
+        <button
+          key={at}
+          type="button"
+          aria-label="Scroll down"
+          onClick={() => step(1)}
+          className="group absolute right-5 bottom-5 cursor-pointer transition-opacity delay-1000 duration-500 starting:opacity-0 focus-visible:outline-hidden wide:right-[4.5%] wide:bottom-[4%]"
+        >
+          <span className={tw("block border border-[#141414] p-1", inked)}>
+            <Icon name="down" />
+          </span>
+        </button>
+      )}
     </div>
   );
 }

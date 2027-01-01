@@ -104,5 +104,7 @@ export function exploded(): Blueprint {
     grains: 170_000,
     flow: 0.7,
     loop: false,
+    // Where the cactus comes round again, out past the far end of the road
+    extent: [[ROAD[0] * UNITS, -2.9 * UNITS, 150]],
   };
 }

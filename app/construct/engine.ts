@@ -9,6 +9,7 @@ import { Mesh, RAD, add, cross, dot, norm, scale, sub, type Vec3 } from "./mesh"
 import {
   FAR,
   FLAME_FS,
+  GRAIN_FS,
   INK_FS,
   JET_VS,
   MAX_CUTS,
@@ -91,6 +92,8 @@ export type Blueprint = {
   flash?: (seconds: number) => number;
   /** Told which of its things the page has picked, -1 for none. */
   pick?: (index: number) => void;
+  /** Which of its things is at a point on the canvas, -1 for none. It's told where things landed on the canvas. */
+  find?: (x: number, y: number, project: (point: Vec3) => [number, number]) => number;
   /** Anything that moves out once the construct is whole and still has to fit on screen, and how many seconds after that it starts to. */
   extent?: Vec3[];
   extends?: number;
@@ -99,16 +102,23 @@ export type Blueprint = {
 };
 
 export type Construct = {
-  /** Builds it from bare paper, then leaves it running. */
-  play: () => void;
+  /** Builds it from bare paper, or out of a card, and quicker if someone's waiting on it. Then it's left running. */
+  play: (hurried?: boolean, card?: Card) => void;
   /** Stops drawing altogether and goes back to bare paper. */
   stop: () => void;
   /** Tells the blueprint which of its things is picked, -1 for none. */
   pick: (index: number) => void;
   /** Passes a touch on to the construct's own controls, saying whether it landed on one. */
   press: (x: number, y: number) => boolean;
+  /** Which of its things is at a point on the canvas, -1 for none. */
+  find: (x: number, y: number) => number;
+  /** Goes back to sand, or back into a card, and says once it's gone. */
+  leave: (gone: () => void, card?: Card) => void;
   destroy: () => void;
 };
+
+/** Where a card is on the canvas in pixels: its top left corner, how far its top edge and its side go from there, where on it was picked, from 0 to 1, and what's drawn on it. */
+export type Card = { corner: [number, number]; across: [number, number]; down: [number, number]; picked?: [number, number]; face: HTMLCanvasElement };
 
 type Program = { id: WebGLProgram; u: Record<string, WebGLUniformLocation> };
 type Shot = { focus: Vec3; distance: number };
@@ -120,6 +130,12 @@ const SPARE = 3;
 /** Neither turned nor squashed. */
 const UPRIGHT = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 
+/** Seconds a construct takes to go back to sand when it's making way for another, and how much quicker that one then builds. */
+const LEAVE = 0.45;
+const HURRY = 1.8;
+/** The same when it's going back into a card, and how long one coming off a card leaves the sand to get there. */
+const RETURN = 0.75;
+const LEAD = 0.45;
 /** Seconds between planned camera positions. */
 const BEAT = 1 / 20;
 
@@ -235,8 +251,8 @@ function scatter(position: Float32Array, section: Float32Array, grains: number, 
   return { target, seeds };
 }
 
-/** Draws onto the whole of `canvas`, keeping the construct inside `stage`, which has to share its positioned parent. */
-export function mountConstruct(canvas: HTMLCanvasElement, stage: HTMLElement, blueprint: Blueprint): Construct {
+/** Draws onto the whole of `canvas`, keeping the construct inside `stage`, its left, top, width and height there. */
+export function mountConstruct(canvas: HTMLCanvasElement, stage: () => number[], blueprint: Blueprint): Construct {
   const gl = canvas.getContext("webgl2", {
     antialias: false,
     alpha: true,
@@ -394,9 +410,24 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: HTMLElement, bl
     gl.bindTexture(gl.TEXTURE_2D, null);
   };
 
+  // What's drawn on the card the sand's coming off, or going back to
+  let faceTexture: WebGLTexture | null = null;
+  const print = (face?: HTMLCanvasElement) => {
+    if (faceTexture) gl.deleteTexture(faceTexture);
+    faceTexture = face ? gl.createTexture()! : null;
+    if (!face) return;
+    gl.bindTexture(gl.TEXTURE_2D, faceTexture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, face);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+  };
+
   const meshProgram = compile(gl, MESH_VS, MESH_FS);
   const inkProgram = compile(gl, QUAD_VS, INK_FS);
-  const sandProgram = compile(gl, SAND_VS, SAND_FS);
+  const sandProgram = compile(gl, SAND_VS, GRAIN_FS);
   const looseProgram = film?.grains ? compile(gl, LOOSE_VS, SAND_FS) : null;
   const jetProgram = compile(gl, JET_VS, SAND_FS);
   const flameProgram = compile(gl, QUAD_VS, FLAME_FS);
@@ -515,7 +546,7 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: HTMLElement, bl
 
   let shots: Shot[] = [];
   const shotAt = (t: number): Shot => {
-    const at = Math.min(t / BEAT, shots.length - 1);
+    const at = Math.min(Math.max(0, t) / BEAT, shots.length - 1);
     const a = shots[Math.floor(at)];
     const b = shots[Math.ceil(at)];
     const k = at - Math.floor(at);
@@ -546,6 +577,12 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: HTMLElement, bl
   let last = 0;
   let lens: ArrayLike<number> = [];
   let raf = 0;
+  // How much of it has gone back to sand to make way for another, and who to tell once it all has
+  let gone = 0;
+  let leaving: (() => void) | null = null;
+  let card: Card | null = null;
+  let poured = 0;
+  let hurry = 1;
 
   const texture = (internal: number, format: number, type: number, filter: number) => {
     const t = gl.createTexture()!;
@@ -569,7 +606,7 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: HTMLElement, bl
     const w = canvas.clientWidth || 1440;
     const h = canvas.clientHeight || 900;
     const r = Math.min(window.devicePixelRatio || 1, 2);
-    const area = [stage.offsetLeft, stage.offsetTop, stage.offsetWidth || w, stage.offsetHeight || h];
+    const area = stage();
     const resized = w !== W || h !== H || r !== ratio || area.some((value, i) => value !== box[i]);
     if (!resized && targets) return targets;
     W = w;
@@ -581,8 +618,9 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: HTMLElement, bl
     shiftX = ((box[0] + box[2] / 2) / W) * 2 - 1;
     shiftY = 1 - ((box[1] + box[3] / 2) / H) * 2;
     if (resized) shots = plan();
-    canvas.width = W * ratio;
-    canvas.height = H * ratio;
+    // (setting its size wipes it, even to the size it was)
+    if (canvas.width !== Math.floor(W * ratio)) canvas.width = W * ratio;
+    if (canvas.height !== Math.floor(H * ratio)) canvas.height = H * ratio;
     release();
     const a = texture(gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.NEAREST);
     const b = texture(gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, gl.NEAREST);
@@ -618,6 +656,7 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: HTMLElement, bl
     const right = norm(cross([0, 0, 1], back));
     const up = cross(back, right);
     const eye = add(focus, scale(back, distance));
+    const left = 1 - ease(gone);
     sections.forEach((s, i) => {
       const time = times.get(s)!;
       let form = ease(clamp((t - time.formAt) / pace.form)) * 1.02;
@@ -629,6 +668,7 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: HTMLElement, bl
       const pose = turning > 0 ? s.idle?.(Math.max(0, t - locked), turning) : undefined;
       if (pose?.form !== undefined) forms[i] = pose.form;
       if (s.late && t < locked) forms[i] = 0;
+      forms[i] *= left;
       offsets.set(add(hang, pose?.offset ?? [0, 0, 0]), i * 3);
       const angle = (s.tilt ?? 0) + turning * (s.spin ?? 0) + rest * (s.turn ?? 0) + (pose?.angle ?? 0);
       turns.set([angle, s.pivot?.[0] ?? 0, s.pivot?.[1] ?? 0, s.upright ? -1 : (pose?.squash ?? 1)], i * 4);
@@ -662,7 +702,7 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: HTMLElement, bl
         const { vao, count } = ready(shape);
         gl.uniformMatrix3fv(meshProgram.u.uPose, false, pose);
         gl.uniform4f(meshProgram.u.uStamp, ...shift, size / FINE);
-        gl.uniform2f(meshProgram.u.uStamped, MAX_SECTIONS + as, form);
+        gl.uniform2f(meshProgram.u.uStamped, MAX_SECTIONS + as, form * left);
         gl.bindVertexArray(vao);
         gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0);
       }
@@ -685,10 +725,10 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: HTMLElement, bl
     gl.uniform1f(inkProgram.u.uLine, 1.1 * ratio);
     gl.uniform1f(inkProgram.u.uHatch, blueprint.hatch * ratio);
     gl.uniform3fv(inkProgram.u.uLight, light);
-    const fire = flame ? ease(clamp((t - locked + 0.05) / 0.2)) : 0;
+    const fire = flame ? ease(clamp((t - locked + 0.05) / 0.2)) * left : 0;
     const flash = flame ? Math.exp(-Math.pow((t - locked - 0.16) / 0.11, 2)) : 0;
     gl.uniform4f(inkProgram.u.uFire, flame?.x ?? 0, flame?.radius ?? 1, flash, fire);
-    gl.uniform1f(inkProgram.u.uWash, t > locked ? (blueprint.flash?.(t - locked) ?? 0) : 0);
+    gl.uniform1f(inkProgram.u.uWash, t > locked ? (blueprint.flash?.(t - locked) ?? 0) * left : 0);
     gl.bindVertexArray(emptyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     for (let i = 0; i < 4; i++) {
@@ -737,8 +777,23 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: HTMLElement, bl
     gl.uniform1f(sandProgram.u.uSize, 1.5 * ratio);
     gl.uniform1f(sandProgram.u.uFlow, blueprint.flow);
     gl.uniform3fv(sandProgram.u.uMid, mid);
-    gl.bindVertexArray(sandVao);
-    gl.drawArrays(gl.POINTS, 0, grains);
+    gl.uniform1f(sandProgram.u.uPoured, card ? poured : -1);
+    gl.uniform1f(sandProgram.u.uBack, card && leaving ? gone : 0);
+    if (card) {
+      const { corner, across, down, picked = [0.5, 0.5] } = card;
+      const [x, y] = [2 / W, -2 / H];
+      gl.uniform2fv(sandProgram.u.uCard, [corner[0] * x - 1, corner[1] * y + 1, across[0] * x, across[1] * y, down[0] * x, down[1] * y]);
+      gl.uniform2fv(sandProgram.u.uPicked, picked);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, faceTexture);
+      gl.uniform1i(sandProgram.u.uFace, 0);
+    }
+    // (once everything's whole there's none of it to see)
+    if (card || sections.some((_, i) => forms[i] > 0 && forms[i] < 1)) {
+      gl.bindVertexArray(sandVao);
+      gl.drawArrays(gl.POINTS, 0, grains);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+    }
 
     const loose = looseProgram ? stamps.filter((s) => s.loose && s.form < 1) : [];
     if (looseProgram && loose.length) {
@@ -783,13 +838,22 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: HTMLElement, bl
   };
 
   const step = (seconds: number) => {
-    clock += seconds;
+    clock += clock < locked ? seconds * hurry : seconds;
     if (clock >= end) {
       clock = 0;
       turning = 0;
     }
     turning += seconds * clamp((clock - locked + 0.4) / 1.4);
+    gone = clamp(gone + (leaving ? seconds / (card ? RETURN : LEAVE) : 0));
+    poured += seconds;
+    // (by then it's all landed)
+    if (!leaving && clock > locked) card = null;
     render(clock);
+    if (gone < 1 || !leaving) return;
+    const tell = leaving;
+    leaving = null;
+    stop();
+    tell();
   };
 
   let made = 0;
@@ -798,12 +862,14 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: HTMLElement, bl
     const delta = Math.min((now - last) / 1000, 1 / 20);
     last = now;
     step(delta);
+    if (!raf) return;
     const until = performance.now() + SPARE;
     while (film && made < film.shapes && performance.now() < until) ready(made++);
   };
 
   const stop = () => {
     cancelAnimationFrame(raf);
+    raf = 0;
     // The canvas is shared, so only wipe it if this was the one drawing
     if (!targets) return;
     release();
@@ -812,14 +878,24 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: HTMLElement, bl
     gl.clear(gl.COLOR_BUFFER_BIT);
   };
 
-  const play = () => {
+  const play = (hurried = false, from?: Card) => {
     stop();
-    clock = 0;
+    card = from ?? null;
+    print(from?.face);
+    poured = 0;
+    clock = card ? -LEAD * HURRY : 0;
     turning = 0;
+    gone = 0;
+    leaving = null;
+    hurry = hurried ? HURRY : 1;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       // Just into the first of whatever it goes round, and after the page before has wiped the canvas
       turning = Number.EPSILON;
-      raf = requestAnimationFrame(() => render(locked + 0.1));
+      clock = locked + 0.1;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        render(clock);
+      });
       return;
     }
     raf = requestAnimationFrame((now) => {
@@ -840,11 +916,25 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: HTMLElement, bl
     stop,
     pick: (index) => blueprint.pick?.(index),
     press: (x, y) => blueprint.press?.(x, y, project) ?? false,
+    find: (x, y) => (lens.length ? (blueprint.find?.(x, y, project) ?? -1) : -1),
+    leave: (then, to) => {
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        stop();
+        then();
+        return;
+      }
+      leaving = then;
+      card = to ?? null;
+      print(to?.face);
+      poured = 1e3;
+    },
     destroy: () => {
       stop();
       buffers.forEach((b) => gl.deleteBuffer(b));
       shapes.forEach((shape) => gl.deleteVertexArray(shape.vao));
+      [meshVao, sandVao, emptyVao].forEach((vao) => gl.deleteVertexArray(vao));
       gl.deleteTexture(tintsTexture);
+      print();
     },
   };
 }

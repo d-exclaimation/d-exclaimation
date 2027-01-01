@@ -212,3 +212,32 @@ export class Mesh {
     }
   }
 }
+
+/** Ways to look for the outermost points of something, spread evenly all round. */
+const WAYS = Array.from({ length: 80 }, (_, n): Vec3 => {
+  const z = 1 - (2 * n + 1) / 80;
+  const round = Math.sqrt(1 - z * z);
+  return [round * Math.cos(n * 2.39996), round * Math.sin(n * 2.39996), z];
+});
+
+/** The outermost points of everything in a mesh from one vertex to another. */
+export function edgeOf({ positions }: Mesh, from: number, to = positions.length) {
+  const far = WAYS.map(() => -Infinity);
+  const edge: Vec3[] = [];
+  for (let v = from; v < to; v += 3) {
+    const [a, b, c] = [positions[v], positions[v + 1], positions[v + 2]];
+    for (let w = 0; w < WAYS.length; w++) {
+      const reach = WAYS[w][0] * a + WAYS[w][1] * b + WAYS[w][2] * c;
+      if (reach <= far[w]) continue;
+      far[w] = reach;
+      edge[w] = [a, b, c];
+    }
+  }
+  return edge;
+}
+
+/** Whether a spot is inside the outline round some others: it is if they're on every side of it. */
+export function within(x: number, y: number, spots: [number, number][]) {
+  const angles = spots.map(([a, b]) => Math.atan2(b - y, a - x)).sort((a, b) => a - b);
+  return angles.every((angle, n) => (angles[n + 1] ?? angles[0] + TAU) - angle < Math.PI);
+}
