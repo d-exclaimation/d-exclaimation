@@ -42,6 +42,8 @@ export type Section = {
   upright?: boolean;
   /** Stays out of sight until the construct is whole, for parts that start out shut inside it. */
   late?: boolean;
+  /** How much of this scene is present, from 0 to 1. At zero even its sand stays off the card. */
+  scene?: (seconds: number) => number;
   /** What it does on its own once the construct is whole, given the seconds since and how far `spin` has run. */
   idle?: (seconds: number, turned: number) => { offset?: Vec3; squash?: number; angle?: number; form?: number };
 };
@@ -691,7 +693,14 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: () => number[],
     const up = cross(back, right);
     const eye = add(focus, scale(back, distance));
     const left = 1 - ease(gone);
+    const seconds = Math.max(0, t - locked);
     sections.forEach((s, i) => {
+      const scene = s.scene?.(seconds) ?? 1;
+      if (scene <= 0) {
+        // Zero form is loose sand on the card. A negative form leaves it out entirely.
+        forms[i] = -1;
+        return;
+      }
       const time = times.get(s)!;
       let form = ease(clamp((t - time.formAt) / pace.form)) * 1.02;
       if (loop && t > time.undoAt) form *= 1 - ease(clamp((t - time.undoAt) / 1.3));
@@ -699,10 +708,10 @@ export function mountConstruct(canvas: HTMLCanvasElement, stage: () => number[],
       frees[i] = clamp((t - time.moveEnd + 0.15) / 0.8);
       const rest = 1 - snap(clamp((t - time.moveAt) / pace.move));
       const hang = scale(s.offset, rest);
-      const pose = turning > 0 ? s.idle?.(Math.max(0, t - locked), turning) : undefined;
+      const pose = turning > 0 ? s.idle?.(seconds, turning) : undefined;
       if (pose?.form !== undefined) forms[i] = pose.form;
       if (s.late && t < locked) forms[i] = 0;
-      forms[i] *= left;
+      forms[i] *= left * scene;
       offsets.set(add(hang, pose?.offset ?? [0, 0, 0]), i * 3);
       const angle = (s.tilt ?? 0) + turning * (s.spin ?? 0) + rest * (s.turn ?? 0) + (pose?.angle ?? 0);
       turns.set([angle, s.pivot?.[0] ?? 0, s.pivot?.[1] ?? 0, s.upright ? -1 : (pose?.squash ?? 1)], i * 4);

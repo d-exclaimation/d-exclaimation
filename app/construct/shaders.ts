@@ -305,6 +305,7 @@ void main() {
   float f = uForm[s];
   gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   gl_PointSize = 0.0;
+  if (f < 0.0) return;
   bool carded = uPoured >= 0.0;
   if (!carded && (f <= 0.001 || aSeed.x > smoothstep(0.0, 0.3, f) * 1.02)) return;
   vec2 on = fract(vec2(aSeed.x * 157.31 + aSeed.y * 13.7, aSeed.z * 311.7 + aSeed.x * 71.3));
