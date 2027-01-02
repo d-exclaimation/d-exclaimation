@@ -317,7 +317,7 @@ function Showcase() {
   const names = aimed
     ? [aimed.title]
     : (shown?.titles ?? (near === null ? (section ? [section] : stops[at].flatMap(({ titles }) => titles)) : stops[at][near].titles));
-  const title = "font-mono text-[8.6vw] leading-none font-bold tracking-tight wide:text-[clamp(var(--title-min,40px),min(6.2vw,10vh),112px)]";
+  const title = "font-mono text-(length:--tall-title) leading-none font-bold tracking-tight wide:text-[clamp(var(--title-min,40px),min(6.2vw,10vh),112px)]";
 
   return (
     <div
@@ -394,7 +394,7 @@ function Showcase() {
           className="pointer-events-none absolute inset-0 block h-full w-full"
         />
       ))}
-      <div ref={box} className="pointer-events-none absolute top-[5%] left-[4%] h-[46%] w-[92%] wide:top-[4%] wide:left-[24%] wide:h-[var(--stage-height,65%)] wide:w-[72%]" />
+      <div ref={box} className="pointer-events-none absolute top-[5%] left-[4%] h-[calc(46*var(--tall-unit))] w-[92%] wide:top-[4%] wide:left-[24%] wide:h-[var(--stage-height,65%)] wide:w-[72%]" />
 
       <div className="absolute inset-x-5 bottom-5 wide:inset-x-[4.5%] wide:bottom-[4%]">
         <h1 className={title}>
@@ -417,7 +417,7 @@ function Showcase() {
         <div
           className={tw(
             "relative mt-3 pr-12 wide:mt-3.5 wide:h-[var(--caption-height,6.5rem)] wide:pr-14",
-            section ? "h-[clamp(var(--details,7.5rem),35cqh-5.5rem,11rem)]" : "h-44"
+            section ? "h-(--tall-caption)" : "h-44"
           )}
         >
           {stops.map((stop, index) => {

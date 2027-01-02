@@ -201,8 +201,9 @@ function Tarot({ ref, thing, spot, turn, scroll, near, pointed, reduced, saving,
   const [[x, y, size], [tx, ty, tsize]] = [spot.wide, spot.tall];
   const off = `${(scroll.gone ? -scroll.way : scroll.way) * (105 + near * 45)}cqh`;
   // Keep the waiting card above the words, including when the links take three lines.
-  const row = tsize < 0.5 ? `clamp(50cqh, 93cqh - 5rem - var(--details, 7.5rem), ${ty}cqh)` : `${ty}cqh`;
-  const place = { "--x": x, "--y": y, "--s": size, "--tx": tx, "--ty": row, "--ts": tsize, "--w": "min(46cqw, 24cqh)", "--off": off, "--turned": turned };
+  const row = `calc(${ty} * var(--tall-unit))`;
+  const top = tsize < 0.5 ? `min(${row}, max(50cqh, 93cqh - 5rem - var(--details, 7.5rem)))` : row;
+  const place = { "--x": x, "--y": y, "--s": size, "--tx": tx, "--ty": top, "--ts": tsize, "--w": "min(46cqw, 24 * var(--tall-unit))", "--off": off, "--turned": turned };
   const [cos, sin] = [Math.cos((turned / 180) * Math.PI), Math.sin((turned / 180) * Math.PI)];
   const [side, front] = [FALL[0] * cos - FALL[1] * sin, FALL[0] * sin + FALL[1] * cos];
   const raised = "[transform:translate3d(0,-3%,30px)_rotateY(calc(var(--turned)*-0.55deg))_rotateX(6deg)]";

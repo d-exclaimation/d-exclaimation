@@ -13,7 +13,15 @@
   }
 }
 
+[data-cards] {
+  --tall-unit: 1cqh;
+  --tall-title: 8.6vw;
+  --tall-caption: clamp(var(--details, 7.5rem), 35cqh - 5.5rem, 11rem);
+}
+
 [data-cards="4"] {
+  /* The second row's shadows reach 67 units down. Leave the words and their margins below them. */
+  --tall-unit: min(1cqh, (100cqh - var(--tall-title) - var(--tall-caption) - 3rem) / 67);
   --card-unit: min(1cqh, 1.4cqh - 2px);
   --stage-height: min(65cqh, 82cqh - 8rem);
   --title-min: 0px;
