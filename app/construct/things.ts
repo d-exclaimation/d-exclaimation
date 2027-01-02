@@ -97,8 +97,8 @@ const groups: Group[] = [
     section: "games with agents",
     items: [
       {
-        key: "commander",
-        titles: ["magic with agents"],
+        key: "nothing-personal",
+        titles: ["nothing personal"],
         drawing: "commander",
         icon: "commander",
         line: "A table of AI agents playing Commander like they mean it.",
@@ -121,6 +121,14 @@ const groups: Group[] = [
         icon: "crosstalk",
         line: "You give the orders over the radio. Four AI agents decide whether to listen.",
         links: [out("watch a match", "play", "/crosstalk/mercer-street.mp4")],
+      },
+      {
+        key: "vibe-living",
+        titles: ["vibe living"],
+        drawing: "vibe-living",
+        icon: "vibe-living",
+        line: "You live in London or Austin. You have a job. You could even go to it.",
+        links: [out("play a day", "play", "https://vibeliving.talker.dev")],
       },
     ],
   },
@@ -190,14 +198,15 @@ export const stops: Thing[][] = groups.map(({ items }) => items);
 export const sectionOf = (at: number) => groups[at]?.section;
 
 /** What some things used to go by. */
-const MOVED: Record<string, string> = { repair: "partly", mirage: "shelf" };
+const MOVED: Record<string, string> = { repair: "partly", mirage: "shelf", commander: "nothing-personal" };
 
 /** What's picked as soon as a stop's landed on: the first thing there if it's on its own or has no card to pick. */
 export const firstAt = (at: number) => (stops[at].length === 1 || stops[at][0].plain ? 0 : null);
 
 /** Where an address leads: which stop, and which thing there. A stop with nothing picked yet goes by all it has. */
 export function whereIs(address: string): { at: number; picked: number | null } {
-  const [key, ...rest] = (MOVED[address] ?? address).split("+");
+  const [first, ...rest] = address.split("+");
+  const key = MOVED[first] ?? first;
   const at = stops.findIndex((stop) => stop.some((thing) => thing.key === key));
   if (at < 0) return { at: 0, picked: 0 };
   return { at, picked: rest.length ? null : stops[at].findIndex((thing) => thing.key === key) };

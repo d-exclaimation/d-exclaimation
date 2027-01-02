@@ -17,8 +17,9 @@ import type { Blueprint } from "./engine";
 import { exploded } from "./exploded";
 import { repair } from "./repair";
 import { shelf } from "./shelf";
+import { vibeLiving } from "./vibeLiving";
 
-const blueprints = { jet: crew, drifter, commander, boxed, crosstalk, bodyshop, exploded, partly: repair, capture, shelf, arcade };
+const blueprints = { jet: crew, drifter, commander, boxed, crosstalk, "vibe-living": vibeLiving, bodyshop, exploded, partly: repair, capture, shelf, arcade };
 
 export type Drawing = keyof typeof blueprints;
 

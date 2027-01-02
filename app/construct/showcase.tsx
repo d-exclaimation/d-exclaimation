@@ -53,16 +53,17 @@ type Hand = { at: number; picked: number | null; cards: { spot: Spot; turn: Turn
 function place(count: number, n: number, picked: number | null): Spot {
   if (picked === null || picked === n) {
     if (count === 1) return { wide: [64, 37, 1.08], tall: [56, 34, 1.3] };
-    // Three in a row on a wide page. On a phone, deal the third below the first two so every name stays in view.
-    if (count === 3) {
-      return { wide: [30 + 25 * n, n === 1 ? 35 : 31, 0.88], tall: n === 2 ? [50, 48, 0.84] : [26 + 47 * n, 18 + n, 0.82] };
+    // Deal the games in one row on a wide page and in pairs on a phone.
+    if (count === 4) {
+      const col = n % 2;
+      return { wide: [19 + 21 * n, col ? 35 : 31, 0.78], tall: [26 + 47 * col, 18 + 30 * Math.floor(n / 2) + col, 0.82] };
     }
     const along = n / (count - 1);
     return { wide: [38 + 38 * along, n % 2 ? 36 : 33, 2.3 / Math.max(2.3, count)], tall: [30 + 38 * along, 24 + 21 * along, 2 / count] };
   }
-  if (count === 3) {
+  if (count === 4) {
     const slot = n < picked ? n : n - 1;
-    return { wide: [11, 17 + slot * 25, 0.43], tall: [14 + slot * 22, 59, 0.38] };
+    return { wide: [11, 12 + slot * 20, 0.36], tall: [14 + slot * 22, 59, 0.38] };
   }
   const size = Math.min(0.46, 1 / count);
   return { wide: [11, 6 + (62 * (n + 0.5)) / count, size], tall: [14 + 22 * n, 59, 0.38] };
@@ -428,7 +429,13 @@ function Showcase() {
                 hidden={!open}
                 className="absolute inset-0 flex flex-col items-start gap-y-2 transition-opacity delay-200 duration-300 starting:opacity-0"
               >
-                <ul className="-mx-2 flex flex-wrap gap-x-1 font-mono text-[13px]" onMouseLeave={() => setNear(null)}>
+                <ul
+                  className={tw(
+                    "-mx-2 flex flex-wrap gap-x-1 font-mono text-[13px]",
+                    stop.length === 4 && "max-[600px]:grid max-[600px]:grid-cols-[max-content_max-content] max-[340px]:text-xs"
+                  )}
+                  onMouseLeave={() => setNear(null)}
+                >
                   {stop.map(({ key, titles, icon, drawing }, n) => (
                     <li
                       key={key}

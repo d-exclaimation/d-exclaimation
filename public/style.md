@@ -12,7 +12,7 @@ Don't overdesign it. Empty is fine. If you're adding something to fill a space o
 
 ## How to make one
 
-1. Look at the real ones: [talker.dev](https://www.talker.dev), [Boxed In](https://www.talker.dev/boxed/spellbook.mp4) and [Magic With Agents](https://www.talker.dev/magic/tithe-turn-8x.mp4).
+1. Look at the real ones: [talker.dev](https://www.talker.dev), [Boxed In](https://www.talker.dev/boxed/spellbook.mp4) and [Nothing Personal](https://www.talker.dev/magic/tithe-turn-8x.mp4).
 2. Pick the one thing people should look at.
 3. Look up the real version of it, and draw that.
 4. Add only what it needs around it, then stop.

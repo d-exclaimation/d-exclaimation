@@ -35,7 +35,7 @@ export type Handle = {
 };
 
 /** How each card's turned, in degrees round and then over to one side, so no two next to each other face the same way. */
-const FACING = [[28, -2], [-34, 2.5], [-26, 2], [32, -2], [-20, -1], [35, -2.5], [-29, 1.5]];
+const FACING = [[28, -2], [-34, 2.5], [-26, 2], [32, -2], [-20, -1], [26, 2], [35, -2.5], [-29, 1.5]];
 /** Which way shadows fall across the ground, to the right and towards the viewer. */
 const FALL = [-0.3, 0.95];
 
@@ -65,12 +65,12 @@ function cropOf(figure: HTMLImageElement): [number, number, number, number] | un
 }
 
 /** Draws a card, or has it from last time. */
-export function printed({ key, titles, sun }: Thing) {
+export function printed({ key, drawing, titles, sun }: Thing) {
   const made =
     drawn.get(key) ??
     (async () => {
       const figure = new Image();
-      figure.src = `/cards/${key}.webp`;
+      figure.src = `/cards/${drawing}.webp`;
       const mono = getComputedStyle(document.documentElement).getPropertyValue("--font-geist-mono") || "monospace";
       await Promise.all([figure.decode(), document.fonts.load(`700 20px ${mono}`)]);
       const canvas = document.createElement("canvas");
