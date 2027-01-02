@@ -1,7 +1,7 @@
 <div align="start">
   <a href="https://talker.dev">
     <img
-      src="https://raw.githubusercontent.com/d-exclaimation/d-exclaimation/main/public/readme.gif"
+      src="https://raw.githubusercontent.com/d-exclaimation/talker.dev/main/public/readme.gif"
       width="100%"
     >
   </a>
@@ -12,15 +12,15 @@
 
   <picture>
     <source
-      srcset="https://raw.githubusercontent.com/d-exclaimation/d-exclaimation/output/github-contribution-grid-snake-dark.svg"
+      srcset="https://raw.githubusercontent.com/d-exclaimation/talker.dev/output/github-contribution-grid-snake-dark.svg"
       media="(prefers-color-scheme: dark)"
     />
     <source
-      srcset="https://raw.githubusercontent.com/d-exclaimation/d-exclaimation/output/github-contribution-grid-snake.svg"
+      srcset="https://raw.githubusercontent.com/d-exclaimation/talker.dev/output/github-contribution-grid-snake.svg"
       media="(prefers-color-scheme: light), (prefers-color-scheme: no-preference)"
     />
     <img
-      src="https://raw.githubusercontent.com/d-exclaimation/d-exclaimation/output/github-contribution-grid-snake.svg"
+      src="https://raw.githubusercontent.com/d-exclaimation/talker.dev/output/github-contribution-grid-snake.svg"
     >
   </picture>
 
