@@ -1,7 +1,24 @@
 @import "tailwindcss";
 
-/* Wider than it is tall, with room for things side by side */
-@custom-variant wide (@media (min-width: 860px) and (min-aspect-ratio: 6/5));
+/* Wider than it is tall, with room for things side by side. A hand of three
+   uses the same layout on a phone turned sideways, with space for its title. */
+@custom-variant wide {
+  @media (min-width: 860px) and (min-aspect-ratio: 6/5) {
+    @slot;
+  }
+  @media (width < 860px) and (min-aspect-ratio: 6/5) {
+    :where([data-cards="3"]) & {
+      @slot;
+    }
+  }
+}
+
+[data-cards="3"] {
+  --card-unit: min(1cqh, 1.4cqh - 2px);
+  --stage-height: min(65cqh, 82cqh - 8rem);
+  --title-min: 0px;
+  --caption-height: clamp(5.5rem, 20cqh, 6.5rem);
+}
 
 @custom-variant selected (&:is([data-selected="true"] *, .group:hover *, .group:focus-visible *));
 

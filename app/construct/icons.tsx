@@ -29,10 +29,10 @@ const paths = {
   play: "M6 4.5l10 5.5-10 5.5Z",
 } as const;
 
-export type IconName = keyof typeof paths | "commander" | "boxed";
+export type IconName = keyof typeof paths | "commander" | "boxed" | "crosstalk";
 
 function Icon({ name }: { name: IconName }) {
-  if (name === "commander" || name === "boxed") {
+  if (name === "commander" || name === "boxed" || name === "crosstalk") {
     return <img src={`/icon/${name}.svg`} alt="" draggable={false} width={24} height={24} className="size-6 shrink-0" />;
   }
 

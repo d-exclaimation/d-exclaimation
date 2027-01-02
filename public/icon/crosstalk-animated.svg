@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="ct-live" viewBox="0 0 80 80" tabindex="-1" fill="#141414" stroke-linecap="round" stroke-linejoin="round">
+  <title>Crosstalk</title>
+  <!--
+    Use as an image to loop or inline in a button to press and release.
+    Press and rebound sampled at 120 Hz from madeofjelly 0.6.0, JellyPlane.
+    https://github.com/minwookshin/madeofjelly
+
+    MIT License
+
+    Copyright (c) 2026 Minwook Shin
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.
+  -->
+  <style>
+    button .ct-live { pointer-events: none }
+    @media (prefers-color-scheme: dark) {
+      .ct-rim { stroke: white; stroke-width: 2; paint-order: stroke }
+    }
+    @media (max-width: 40px) {
+      .ct-fine { display: none }
+      .ct-eyes path { transform: translate(-3.85px,-2.5px) scale(1.1) }
+      .ct-rim { stroke: white; stroke-width: 2.5; paint-order: stroke }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      :root.ct-live { cursor: pointer; touch-action: manipulation }
+      .ct-motion { animation: 3s cubic-bezier(.38,0,.27,1) infinite }
+      .ct-press { transform-origin: 32px 50.667px; animation-name: ct-push; animation-timing-function: linear }
+      .ct-gesture { transform-origin: 33px 50px; animation-name: ct-gesture }
+      .ct-signal { transform-origin: 29px 16.5px; animation-name: ct-signal }
+      :is(.ct-live:focus, button:focus-within .ct-live) .ct-motion { animation-delay: -.1s }
+      :is(.ct-live:active, button:is(:active, [data-held]) .ct-live) .ct-motion { animation: none }
+      :is(.ct-live:active, button:is(:active, [data-held]) .ct-live) .ct-press { animation: ct-hold .1s linear both }
+    }
+    @keyframes ct-hold {
+      0% { transform: none }
+      25% { transform: rotate(-0.082deg) scale(1.005,0.973) }
+      50% { transform: rotate(-0.245deg) scale(1.016,0.928) }
+      75% { transform: rotate(-0.433deg) scale(1.028,0.887) }
+      100% { transform: rotate(-0.617deg) scale(1.041,0.858) }
+    }
+    @keyframes ct-push {
+      0% { transform: none }
+      0.8333% { transform: rotate(-0.082deg) scale(1.005,0.973) }
+      1.6667% { transform: rotate(-0.245deg) scale(1.016,0.928) }
+      2.5% { transform: rotate(-0.433deg) scale(1.028,0.887) }
+      3.3333% { transform: rotate(-0.617deg) scale(1.041,0.858) }
+      3.8889% { transform: rotate(-0.706deg) scale(1.048,0.851) }
+      4.7222% { transform: rotate(-0.748deg) scale(1.051,0.864) }
+      5.5556% { transform: rotate(-0.693deg) scale(1.048,0.893) }
+      6.6667% { transform: rotate(-0.511deg) scale(1.036,0.94) }
+      7.7778% { transform: rotate(-0.284deg) scale(1.021,0.979) }
+      8.8889% { transform: rotate(-0.087deg) scale(1.007,1.004) }
+      10.2778% { transform: rotate(0.057deg) scale(0.996,1.016) }
+      11.3889% { transform: rotate(0.093deg) scale(0.994,1.015) }
+      12.7778% { transform: rotate(0.076deg) scale(0.995,1.009) }
+      14.7222% { transform: rotate(0.023deg) scale(0.998,1.001) }
+      16.9444% { transform: rotate(-0.009deg) scale(1.001,0.998) }
+      19.1667% { transform: rotate(-0.009deg) scale(1.001,0.999) }
+      23.3333% { transform: none }
+    }
+    @keyframes ct-gesture {
+      0%, 3.3333% { transform: none }
+      7.2667% { transform: translate(0px,-1.2px) rotate(4deg) scale(1) }
+      10.1333% { transform: translate(0.4px,-1px) rotate(-4.3deg) scale(1) }
+      13.1333% { transform: translate(-0.5px,-1px) rotate(4.4deg) scale(1) }
+      16% { transform: translate(0.6px,-1px) rotate(-3.5deg) scale(1) }
+      18.7667% { transform: translate(-0.2px,-0.6px) rotate(2.7deg) scale(1) }
+      21.9333% { transform: translate(0.2px,-0.1px) rotate(-1.2deg) scale(1) }
+      26.8667% { transform: none }
+    }
+    @keyframes ct-signal {
+      0%, 3.3333% { transform: none }
+      6.1333% { transform: scale(0.42) }
+      11.3333% { transform: scale(1.23) }
+      16.7% { transform: scale(0.62) }
+      21.7% { transform: scale(1.19) }
+      27.4667% { transform: scale(0.92) }
+      34% { transform: none }
+    }
+  </style>
+  <g transform="translate(8 8)">
+    <g class="ct-press ct-motion">
+      <g class="ct-gesture ct-motion">
+        <g transform="rotate(-12 32 36)">
+          <rect class="ct-rim" x="16.7" y="1.4" width="5.9" height="24" rx="2.7"/>
+          <rect x="14.8" y="15.3" width="9.9" height="12" rx="2.1"/>
+          <rect class="ct-rim" x="38.8" y="15.2" width="9.2" height="8.6" rx="1.7"/>
+          <path class="ct-rim" d="M12 25.7q0-5.5 5.6-5.5l30.5-.2q5.2 0 5.2 5.8l-.5 26.8q-.1 5.8-5.7 5.8l-29.2.1c-3.9 0-6-1.9-6-5.6Z"/>
+          <path fill="#fff" d="M15.2 26.3q.2-2.9 2.6-2.9H20V55h-2q-2.6 0-2.7-2.8Z"/>
+          <path class="ct-fine" fill="none" stroke="#141414" stroke-width="0.87" d="M13.8 41.3l7.6 8.2M14.7 46.6l7 7.8M14.1 36l7.2 8.1"/>
+          <path class="ct-fine" fill="none" stroke="#fff" stroke-width="1.65" d="M27.8 46.2h16.1M27.8 50.5h16.1"/>
+          <rect fill="#fff" stroke="#141414" stroke-width="2.6" x="10.9" y="28" width="5.8" height="11.3" rx="1.7"/>
+          <path class="ct-fine" fill="none" stroke="#141414" stroke-width="0.98" d="M12 32h3.5M12 35.2h3.5"/>
+          <g class="ct-eyes" transform="translate(36 34.2) rotate(13) scale(0.83) translate(-38.5 -25.25)">
+            <path fill="#fff" d="M25.6 21.5q-.3-1.3 1.1-1.6l5.5-1.4q1.5-.4 1.9 1.1l3.2 13.1 q.3 1.4-1 1.7l-5.7 1.4q-1.3.3-1.7-1.1Z M41.6 17.8q-.3-1.4.9-1.7l4.3-1q1.3-.3 1.6 1.1l3.1 12.5 q.3 1.2-.9 1.6l-4.4 1.1q-1.2.3-1.5-1Z"/>
+          </g>
+          <g class="ct-signal ct-motion">
+            <path fill="none" stroke="#ffb20a" stroke-width="3.8" d="M29.8 10.7q4.3.5 5.5 4.4M31.1 3.9q8.7.7 11.9 8.1"/>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

@@ -53,8 +53,16 @@ type Hand = { at: number; picked: number | null; cards: { spot: Spot; turn: Turn
 function place(count: number, n: number, picked: number | null): Spot {
   if (picked === null || picked === n) {
     if (count === 1) return { wide: [64, 37, 1.08], tall: [56, 34, 1.3] };
+    // Three in a row on a wide page. On a phone, deal the third below the first two so every name stays in view.
+    if (count === 3) {
+      return { wide: [30 + 25 * n, n === 1 ? 35 : 31, 0.88], tall: n === 2 ? [50, 48, 0.84] : [26 + 47 * n, 18 + n, 0.82] };
+    }
     const along = n / (count - 1);
     return { wide: [38 + 38 * along, n % 2 ? 36 : 33, 2.3 / Math.max(2.3, count)], tall: [30 + 38 * along, 24 + 21 * along, 2 / count] };
+  }
+  if (count === 3) {
+    const slot = n < picked ? n : n - 1;
+    return { wide: [11, 17 + slot * 25, 0.43], tall: [14 + slot * 22, 59, 0.38] };
   }
   const size = Math.min(0.46, 1 / count);
   return { wide: [11, 6 + (62 * (n + 0.5)) / count, size], tall: [14 + 22 * n, 59, 0.38] };
@@ -308,11 +316,12 @@ function Showcase() {
   const names = aimed
     ? [aimed.title]
     : (shown?.titles ?? (near === null ? (section ? [section] : stops[at].flatMap(({ titles }) => titles)) : stops[at][near].titles));
-  const title = "font-mono text-[8.6vw] leading-none font-bold tracking-tight wide:text-[clamp(40px,min(6.2vw,10vh),112px)]";
+  const title = "font-mono text-[8.6vw] leading-none font-bold tracking-tight wide:text-[clamp(var(--title-min,40px),min(6.2vw,10vh),112px)]";
 
   return (
     <div
       ref={page}
+      data-cards={hand.cards.length}
       className={tw(
         "fixed inset-0 z-20 touch-pinch-zoom overflow-hidden bg-[#f4f3ef] text-[#141414] select-none [container-type:size]",
         section && (shown?.links?.length ?? 0) > 1 && "[--details:10rem]",
@@ -384,7 +393,7 @@ function Showcase() {
           className="pointer-events-none absolute inset-0 block h-full w-full"
         />
       ))}
-      <div ref={box} className="pointer-events-none absolute top-[5%] left-[4%] h-[46%] w-[92%] wide:top-[4%] wide:left-[24%] wide:h-[65%] wide:w-[72%]" />
+      <div ref={box} className="pointer-events-none absolute top-[5%] left-[4%] h-[46%] w-[92%] wide:top-[4%] wide:left-[24%] wide:h-[var(--stage-height,65%)] wide:w-[72%]" />
 
       <div className="absolute inset-x-5 bottom-5 wide:inset-x-[4.5%] wide:bottom-[4%]">
         <h1 className={title}>
@@ -406,7 +415,7 @@ function Showcase() {
         {/* Keep the title below the cards on short phones. */}
         <div
           className={tw(
-            "relative mt-3 pr-12 wide:mt-3.5 wide:h-26 wide:pr-14",
+            "relative mt-3 pr-12 wide:mt-3.5 wide:h-[var(--caption-height,6.5rem)] wide:pr-14",
             section ? "h-[clamp(var(--details,7.5rem),35cqh-5.5rem,11rem)]" : "h-44"
           )}
         >

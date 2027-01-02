@@ -35,7 +35,7 @@ export type Handle = {
 };
 
 /** How each card's turned, in degrees round and then over to one side, so no two next to each other face the same way. */
-const FACING = [[28, -2], [-34, 2.5], [-26, 2], [32, -2], [35, -2.5], [-29, 1.5]];
+const FACING = [[28, -2], [-34, 2.5], [-26, 2], [32, -2], [-20, -1], [35, -2.5], [-29, 1.5]];
 /** Which way shadows fall across the ground, to the right and towards the viewer. */
 const FALL = [-0.3, 0.95];
 
@@ -230,8 +230,8 @@ function Tarot({ ref, thing, spot, turn, scroll, near, pointed, reduced, saving,
       }}
       style={place as CSSProperties}
       className={tw(
-        "group pointer-events-none absolute top-0 left-0 block aspect-5/6 w-(--w) focus-visible:outline-hidden wide:[--w:min(26cqw,37cqh)]!",
-        "[transform:translate(calc(var(--tx)*1cqw-50%),calc(var(--ty)-50%))_scale(var(--ts))] wide:[transform:translate(calc(var(--x)*1cqw-50%),calc(var(--y)*1cqh-50%))_scale(var(--s))]",
+        "group pointer-events-none absolute top-0 left-0 block aspect-5/6 w-(--w) focus-visible:outline-hidden wide:[--w:min(26cqw,37*var(--card-unit,1cqh))]!",
+        "[transform:translate(calc(var(--tx)*1cqw-50%),calc(var(--ty)-50%))_scale(var(--ts))] wide:[transform:translate(calc(var(--x)*1cqw-50%),calc(var(--y)*var(--card-unit,1cqh)-50%))_scale(var(--s))]",
         whole && "transition-transform duration-500 ease-in-out motion-reduce:transition-none",
         !!scroll.way && (scroll.gone ? "animate-depart" : "animate-arrive"),
         "motion-reduce:animate-none"

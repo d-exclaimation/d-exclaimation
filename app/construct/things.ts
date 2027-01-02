@@ -114,6 +114,14 @@ const groups: Group[] = [
         links: [out("watch a round", "play", "/boxed/spellbook.mp4")],
         note: "internal test only",
       },
+      {
+        key: "crosstalk",
+        titles: ["crosstalk"],
+        drawing: "crosstalk",
+        icon: "crosstalk",
+        line: "You give the orders over the radio. Four AI agents decide whether to listen.",
+        links: [out("watch a match", "play", "/crosstalk/mercer-street.mp4")],
+      },
     ],
   },
   {

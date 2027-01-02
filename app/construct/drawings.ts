@@ -11,13 +11,14 @@ import { boxed } from "./boxed";
 import { capture } from "./capture";
 import { commander } from "./commander";
 import { crew } from "./crew";
+import { crosstalk } from "./crosstalk";
 import { drifter } from "./drifter";
 import type { Blueprint } from "./engine";
 import { exploded } from "./exploded";
 import { repair } from "./repair";
 import { shelf } from "./shelf";
 
-const blueprints = { jet: crew, drifter, commander, boxed, bodyshop, exploded, partly: repair, capture, shelf, arcade };
+const blueprints = { jet: crew, drifter, commander, boxed, crosstalk, bodyshop, exploded, partly: repair, capture, shelf, arcade };
 
 export type Drawing = keyof typeof blueprints;
 
